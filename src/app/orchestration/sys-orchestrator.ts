@@ -30,6 +30,7 @@ import {
 interface DaemonConfig {
   name: string;
   path: string;
+  requiredFiles?: readonly string[];
   args?: (string | number)[];
   priority?: number | ((ns: NS) => number);
   enabledInBn8MinimalMode?: boolean;
@@ -174,6 +175,12 @@ export async function main(ns: NS): Promise<void> {
     {
       name: "Network Crawler",
       path: PATHS.services.daemons.crawler,
+      requiredFiles: [
+        PATHS.infrastructure.runtime.dnetState,
+        PATHS.infrastructure.runtime.dnetMutationState,
+        PATHS.domain.strategy.dnetStasisPolicy,
+        PATHS.domain.tasks.dnetStasisLink,
+      ],
       condition: (ns) => {
         const state = loadState(ns);
         if (isModuleDisabled(state, ["crawler", "darknet"])) return false;
@@ -183,6 +190,10 @@ export async function main(ns: NS): Promise<void> {
     {
       name: "Darknet Subsystem",
       path: PATHS.services.managers.dnet,
+      requiredFiles: [
+        PATHS.infrastructure.runtime.dnetState,
+        PATHS.infrastructure.runtime.dnetMutationState,
+      ],
       condition: (ns) => {
         const state = loadState(ns);
         if (isModuleDisabled(state, ["dnet", "darknet", "stock"])) return false;
@@ -398,10 +409,20 @@ export async function main(ns: NS): Promise<void> {
 
       if (isRunning) continue;
 
+      const missingFiles = (daemon.requiredFiles ?? []).filter(
+        (file) => !ns.fileExists(file, "home"),
+      );
+      if (missingFiles.length > 0) {
+        logger.warn(
+          `Überspringe ${daemon.name}: fehlende Laufzeitdateien auf home (${missingFiles.join(", ")}). Bitte dist erneut synchronisieren.`,
+        );
+        continue;
+      }
+
       const reqRam = ns.getScriptRam(execPath, "home");
       if (!Number.isFinite(reqRam) || reqRam <= 0) {
         logger.warn(
-          `Überspringe ${daemon.name}: ungültiger Skript-RAM (${reqRam}).`,
+          `Überspringe ${daemon.name}: ungültiger Skript-RAM (${reqRam}); prüfe die Laufzeitimporte auf home und synchronisiere dist erneut.`,
         );
         continue;
       }

@@ -5,11 +5,11 @@ import {
   MASTER_DB_FILE,
 } from "/shared/constants/darknet.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
-import type { DnetSharedState } from "./dnet-mutation-state.js";
-import { parseDnetStateSnapshot } from "./dnet-mutation-state.js";
+import type { DnetSharedState } from "infrastructure/runtime/dnet-mutation-state.js";
+import { parseDnetStateSnapshot } from "infrastructure/runtime/dnet-mutation-state.js";
 import type { DnetHostObservation } from "/shared/types/network.js";
 
-export { parseDnetStateSnapshot } from "./dnet-mutation-state.js";
+export { parseDnetStateSnapshot } from "infrastructure/runtime/dnet-mutation-state.js";
 
 function mergeCooldowns(
   destination: Map<string, number>,
