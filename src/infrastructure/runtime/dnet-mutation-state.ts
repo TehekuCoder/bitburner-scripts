@@ -8,6 +8,30 @@ export interface DnetSharedState {
   hosts: Record<string, DnetHostObservation>;
 }
 
+export function hasDnetHostObservationChanged(
+  previous: DnetHostObservation,
+  next: DnetHostObservation,
+): boolean {
+  return (
+    previous.hostname !== next.hostname ||
+    previous.depth !== next.depth ||
+    previous.requiredCharismaSkill !== next.requiredCharismaSkill ||
+    previous.hasSession !== next.hasSession ||
+    previous.isOnline !== next.isOnline ||
+    previous.isStationary !== next.isStationary ||
+    previous.modelId !== next.modelId ||
+    previous.passwordFormat !== next.passwordFormat ||
+    previous.passwordLength !== next.passwordLength ||
+    previous.difficulty !== next.difficulty ||
+    previous.blockedRam !== next.blockedRam ||
+    previous.isConnectedToCurrentServer !== next.isConnectedToCurrentServer ||
+    previous.observedMutationEpoch !== next.observedMutationEpoch ||
+    previous.lastSuccessfulLoginAt !== next.lastSuccessfulLoginAt ||
+    previous.isStasisLinked !== next.isStasisLinked ||
+    previous.stasisEligible !== next.stasisEligible
+  );
+}
+
 export function parseDnetStateSnapshot(rawData: unknown): DnetSharedState {
   const state: DnetSharedState = {
     cooldowns: {},

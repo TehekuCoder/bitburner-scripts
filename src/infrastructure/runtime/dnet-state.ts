@@ -6,7 +6,10 @@ import {
 } from "/shared/constants/darknet.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import type { DnetSharedState } from "infrastructure/runtime/dnet-mutation-state.js";
-import { parseDnetStateSnapshot } from "infrastructure/runtime/dnet-mutation-state.js";
+import {
+  hasDnetHostObservationChanged,
+  parseDnetStateSnapshot,
+} from "infrastructure/runtime/dnet-mutation-state.js";
 import type { DnetHostObservation } from "/shared/types/network.js";
 
 export { parseDnetStateSnapshot } from "infrastructure/runtime/dnet-mutation-state.js";
@@ -141,6 +144,12 @@ export function recordDnetHostObservation(
       previous?.lastSuccessfulLoginAt ||
       0,
   };
+  // Poll timestamps alone should not trigger a shared-state rewrite.
+  if (
+    previous &&
+    !hasDnetHostObservationChanged(previous, mergedObservation)
+  ) return;
+
   const hosts = { ...state.hosts, [observation.hostname]: mergedObservation };
   writeStateSnapshot(
     ns,

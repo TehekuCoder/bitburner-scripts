@@ -30,7 +30,7 @@ export async function main(ns: NS): Promise<void> {
   if (ns.args.length < 1) return;
   const host = String(ns.args[0]);
   const currentHost = ns.getHostname();
-  const logger = new Logger(ns, `SOLVER-${host}`);
+  const logger = new Logger(ns, `SOLVER-${host}`, undefined, "INFO");
   const authAttemptState: DnetAuthAttemptState = { inconclusive: false };
 
   if (isServerInCooldown(ns, host)) return;

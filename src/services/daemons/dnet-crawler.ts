@@ -2,7 +2,6 @@ import { NS } from "@ns";
 import {
   COOLDOWN_MS,
   LOOT_INTERVAL_MS,
-  PROCESSED_FILE,
 } from "../../shared/constants/darknet.js";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { PATHS } from "../../infrastructure/runtime/paths.js";
@@ -26,7 +25,13 @@ import { getMathMLPasswordCandidate } from "../../domain/solvers/mathml-policy.j
 import { isValidDnetCachedPassword } from "../../domain/solvers/dnet-cached-password-policy.js";
 
 let lastLootTime = 0;
+const SESSION_RECOVERY_RETRY_MS = 30_000;
+const STASIS_CHECK_INTERVAL_MS = 30_000;
 const lastDeploymentWarningAt = new Map<string, number>();
+const lastSessionRecoveryAttempt = new Map<
+  string,
+  { signature: string; attemptedAt: number }
+>();
 const syncedFileMetadata = new Map<
   string,
   { sourceMtime: number; targetMtime: number }
@@ -124,35 +129,6 @@ async function syncRequiredFiles(
   lastFileSyncCheckAt.set(checkKey, now);
 }
 
-function loadProcessedServers(ns: NS, currentHost: string): Set<string> {
-  if (currentHost !== "home" && ns.fileExists(PROCESSED_FILE, "home")) {
-    ns.scp(PROCESSED_FILE, currentHost, "home");
-  }
-  if (!ns.fileExists(PROCESSED_FILE)) return new Set<string>();
-
-  try {
-    const raw = ns.read(PROCESSED_FILE);
-    const data = JSON.parse(raw);
-    return new Set(Array.isArray(data) ? data : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-function saveProcessedServer(
-  ns: NS,
-  currentHost: string,
-  hostToAdd: string,
-  currentSet: Set<string>,
-): void {
-  currentSet.add(hostToAdd);
-  const data = JSON.stringify(Array.from(currentSet));
-  ns.write(PROCESSED_FILE, data, "w");
-  if (currentHost !== "home") {
-    ns.scp(PROCESSED_FILE, "home", currentHost);
-  }
-}
-
 function loadMasterDb(ns: NS): Record<string, string> {
   return loadDnetPasswords(ns);
 }
@@ -162,13 +138,17 @@ async function ensureSession(
   hostname: string,
   details: ReturnType<NS["dnet"]["getServerDetails"]>,
   masterDb: Record<string, string>,
+  mutationEpoch: number,
   logger: LoggerClient,
 ): Promise<boolean> {
   if (!details || details.isOnline === false) {
     warnDeploymentBlocked(logger, hostname, "Server ist offline oder nicht erreichbar.");
     return false;
   }
-  if (details.hasSession) return true;
+  if (details.hasSession) {
+    lastSessionRecoveryAttempt.delete(hostname);
+    return true;
+  }
 
   const hostLogger = logger.forTarget(hostname);
   const passwordCandidates = new Set<string>();
@@ -216,10 +196,30 @@ async function ensureSession(
     }
   }
 
+  const signature = JSON.stringify({
+    mutationEpoch,
+    modelId: details.modelId,
+    data: details.data,
+    passwordLength: details.passwordLength,
+    passwordFormat: details.passwordFormat,
+    isConnectedToCurrentServer: details.isConnectedToCurrentServer,
+    candidates: [...passwordCandidates],
+  });
+  const previousAttempt = lastSessionRecoveryAttempt.get(hostname);
+  if (
+    previousAttempt?.signature === signature &&
+    Date.now() - previousAttempt.attemptedAt < SESSION_RECOVERY_RETRY_MS
+  ) return false;
+  lastSessionRecoveryAttempt.set(hostname, {
+    signature,
+    attemptedAt: Date.now(),
+  });
+
   for (const candidate of passwordCandidates) {
     try {
       const sessionResult = ns.dnet.connectToSession(hostname, candidate);
       if (sessionResult.success) {
+        lastSessionRecoveryAttempt.delete(hostname);
         recordDnetSuccessfulLogin(ns, hostname, candidate);
         hostLogger.success(
           `Session auf ${hostname} nach Mutation wiederhergestellt.`,
@@ -233,6 +233,7 @@ async function ensureSession(
       const authResult = await ns.dnet.authenticate(hostname, candidate);
 
       if (authResult.success) {
+        lastSessionRecoveryAttempt.delete(hostname);
         recordDnetSuccessfulLogin(ns, hostname, candidate);
         hostLogger.success(
           `✅ Authentifizierung erfolgreich auf ${hostname}.`,
@@ -263,6 +264,7 @@ async function deployWorm(
   masterDb: Record<string, string>,
   logger: LoggerClient,
   requiredFiles: string[],
+  mutationEpoch: number,
 ): Promise<boolean> {
   const currentHost = ns.getHostname();
 
@@ -285,6 +287,7 @@ async function deployWorm(
     hostname,
     details,
     masterDb,
+    mutationEpoch,
     logger,
   );
   if (!sessionReady) {
@@ -500,9 +503,16 @@ export async function main(ns: NS): Promise<void> {
 
   ns.disableLog("ALL");
 
-  const logger = new LoggerClient(ns, `CRAWLER-${currentHost}`);
+  const logger = new LoggerClient(
+    ns,
+    `CRAWLER-${currentHost}`,
+    undefined,
+    "INFO",
+  );
   let lastKnownConnections: string[] = [];
   let lastHeartbeat = 0;
+  let lastStasisCheckAt = 0;
+  let lastStasisMutationEpoch = -1;
   const HEARTBEAT_INTERVAL_MS = 60_000;
 
   while (true) {
@@ -520,7 +530,6 @@ export async function main(ns: NS): Promise<void> {
       const phishScript = PATHS.domain.tasks.phish;
       const solverScript = PATHS.domain.tasks.dnetSolver;
 
-      const processedSet = loadProcessedServers(ns, currentHost);
       const masterDb = loadMasterDb(ns);
       const cooldowns = loadDnetCooldowns(ns);
 
@@ -533,8 +542,11 @@ export async function main(ns: NS): Promise<void> {
       lastKnownConnections = nearbyServers;
       const stasisLinkedHosts = new Set(ns.dnet.getStasisLinkedServers());
       const mutationEpoch = loadDnetMutationEpoch(ns);
+      const shouldCheckStasis =
+        now - lastStasisCheckAt >= STASIS_CHECK_INTERVAL_MS ||
+        mutationEpoch !== lastStasisMutationEpoch;
 
-      if (currentHost !== "home") {
+      if (shouldCheckStasis && currentHost !== "home") {
         try {
           const currentDetails = ns.dnet.getServerDetails(currentHost);
           if (currentDetails.depth >= 0) {
@@ -591,17 +603,15 @@ export async function main(ns: NS): Promise<void> {
           ...Object.values(PATHS.domain.solvers),
         ];
 
-        const deployed = await deployWorm(
+        await deployWorm(
           ns,
           hostname,
           scriptName,
           masterDb,
           logger,
           REQUIRED_FILES,
+          mutationEpoch,
         );
-        if (deployed) {
-          saveProcessedServer(ns, currentHost, hostname, processedSet);
-        }
 
         let details: ReturnType<NS["dnet"]["getServerDetails"]> | null = null;
         try {
@@ -674,13 +684,17 @@ export async function main(ns: NS): Promise<void> {
         }
       }
 
-      const stasisAction = chooseDnetStasisAction(
-        currentHost,
-        getStasisCandidates(ns, scriptName),
-        ns.dnet.getStasisLinkedServers(),
-        ns.dnet.getStasisLinkLimit(),
-      );
-      if (stasisAction) startStasisAction(ns, stasisAction, logger);
+      if (shouldCheckStasis) {
+        const stasisAction = chooseDnetStasisAction(
+          currentHost,
+          getStasisCandidates(ns, scriptName),
+          ns.dnet.getStasisLinkedServers(),
+          ns.dnet.getStasisLinkLimit(),
+        );
+        if (stasisAction) startStasisAction(ns, stasisAction, logger);
+        lastStasisCheckAt = now;
+        lastStasisMutationEpoch = mutationEpoch;
+      }
 
       // Phishing / Loot Wartungszyklus
       if (

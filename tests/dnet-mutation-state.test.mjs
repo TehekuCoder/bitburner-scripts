@@ -1,6 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDnetStateSnapshot } from "../src/infrastructure/runtime/dnet-mutation-state.ts";
+import {
+  hasDnetHostObservationChanged,
+  parseDnetStateSnapshot,
+} from "../src/infrastructure/runtime/dnet-mutation-state.ts";
+
+const hostObservation = {
+  hostname: "server-1",
+  depth: 2,
+  requiredCharismaSkill: 0,
+  hasSession: true,
+  isOnline: true,
+  isStationary: false,
+  modelId: "model",
+  passwordFormat: "numeric",
+  passwordLength: 4,
+  difficulty: 1,
+  blockedRam: 0,
+  isConnectedToCurrentServer: true,
+  observedAt: 1000,
+  observedMutationEpoch: 0,
+  lastSuccessfulLoginAt: 0,
+  isStasisLinked: false,
+};
+
+test("host observation polling timestamps do not count as state changes", () => {
+  assert.equal(
+    hasDnetHostObservationChanged(hostObservation, {
+      ...hostObservation,
+      observedAt: 5000,
+    }),
+    false,
+  );
+  assert.equal(
+    hasDnetHostObservationChanged(hostObservation, {
+      ...hostObservation,
+      hasSession: false,
+    }),
+    true,
+  );
+});
 
 test("darknet state parser accepts mutation epochs", () => {
   const state = parseDnetStateSnapshot(JSON.stringify({
