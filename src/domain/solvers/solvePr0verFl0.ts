@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { getPr0verFl0Payload } from "./pr0verfl0-policy.js";
 
 export async function solvePr0verFl0(
   ns: NS,
@@ -23,7 +24,11 @@ export async function solvePr0verFl0(
     return null;
   }
 
-  const payload = "A".repeat(length * 2);
+  const payload = getPr0verFl0Payload(length);
+  if (payload === null) {
+    logger?.error(`🔴 Ungültige Buffer-Länge für Pr0verFl0 auf ${host}.`);
+    return null;
+  }
   logger?.info(
     `🌊 Sende Pr0verFl0-Overflow-Payload (${payload.length} Bytes) an ${host}...`,
   );

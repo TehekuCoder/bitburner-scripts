@@ -5,6 +5,7 @@ import { decodeOctantVoxelData } from "../src/domain/solvers/octant-voxel-policy
 test("OctantVoxel decodes integer bases", () => {
   assert.equal(decodeOctantVoxelData("16,1A"), 26);
   assert.equal(decodeOctantVoxelData("2,1010"), 10);
+  assert.equal(decodeOctantVoxelData("13,495"), 798);
 });
 
 test("OctantVoxel supports fractional bases and rejects invalid data", () => {

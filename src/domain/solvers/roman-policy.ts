@@ -23,6 +23,31 @@ export function decodeRomanNumeral(value: string): number | null {
   return total;
 }
 
+export function resolveBellaCuoreData(
+  data: string,
+  passwordHint: string,
+): string | null {
+  const rawData = data.trim();
+  const quotedData = extractQuotedRomanNumerals(rawData).join(",");
+  const quotedHint = extractQuotedRomanNumerals(passwordHint).join(",");
+  const candidates = [rawData, quotedData, quotedHint];
+
+  return (
+    candidates.find(
+      (candidate) =>
+        decodeRomanNumeral(candidate) !== null ||
+        parseRomanPasswordRange(candidate) !== null,
+    ) ?? null
+  );
+}
+
+function extractQuotedRomanNumerals(value: string): string[] {
+  return Array.from(
+    value.matchAll(/['"]\s*([IVXLCDM]+|NULLA)\s*['"]/gi),
+    (match) => match[1].toUpperCase(),
+  );
+}
+
 export function parseRomanPasswordRange(
   data: string,
 ): { minimum: number; maximum: number } | null {

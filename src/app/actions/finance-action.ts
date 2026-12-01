@@ -44,7 +44,7 @@ async function publishResult(
   const maxAttempts = 50;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (ns.tryWritePort(FINANCE_RESULT_PORT, serializedResult)) return;
+    if (ns.port.tryWrite(FINANCE_RESULT_PORT, serializedResult)) return;
     await ns.sleep(100);
   }
 

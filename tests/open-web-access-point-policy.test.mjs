@@ -38,3 +38,36 @@ test("OpenWebAccessPoint ignores unrelated transaction chatter", () => {
     [],
   );
 });
+
+test("OpenWebAccessPoint extracts the exact-length passcode from a server log", () => {
+  assert.deepEqual(
+    getOpenWebAccessPointCandidates(
+      [
+        "Logging in with passcode: 842085 ...",
+        "I need to remember 8 'n 5.",
+        "No characters are in the right place.",
+      ],
+      "target-server",
+      "000000",
+      6,
+      "numeric",
+    ),
+    ["842085"],
+  );
+});
+
+test("OpenWebAccessPoint extracts note-filtered guesses from mismatched cached attempts", () => {
+  const candidates = getOpenWebAccessPointCandidates(
+    [
+      "message: (I'm busy browsing social media at the cafe)data: My real name ...:6310 is not important. access987962566699 OrangeTV 8109123321 Note to self: 1 and 0 are important.passwordAttempted: 915code: 401",
+    ],
+    "target-server",
+    "0000",
+    4,
+    "numeric",
+  );
+  assert.ok(!candidates.includes("6310"));
+  assert.ok(candidates.includes("8109"));
+  assert.ok(candidates.includes("1091"));
+  assert.ok(candidates.every((candidate) => candidate.includes("1") && candidate.includes("0")));
+});

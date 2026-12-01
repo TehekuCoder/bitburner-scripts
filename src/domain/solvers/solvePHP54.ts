@@ -4,24 +4,6 @@ import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
 import { getDnetHintCandidates } from "./dnet-hint-policy.js";
 
-function* permute(str: string): Generator<string> {
-  if (str.length <= 1) {
-    yield str;
-    return;
-  }
-  const used = new Set<string>();
-  for (let i = 0; i < str.length; i++) {
-    const char = str[i];
-    if (used.has(char)) continue;
-    used.add(char);
-
-    const remaining = str.slice(0, i) + str.slice(i + 1);
-    for (const p of permute(remaining)) {
-      yield char + p;
-    }
-  }
-}
-
 export async function solvePHP54(
   ns: NS,
   hostname: string,
@@ -30,41 +12,28 @@ export async function solvePHP54(
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
   const rawData = String(details.data || "").trim();
-
   if (!rawData) {
     logger?.error("🔴 Fehler: Keine Daten in Serverdetails gefunden.");
     return null;
   }
-
-  const hintCandidates = getDnetHintCandidates(details);
-  const testedCandidates = new Set(hintCandidates);
-  for (const candidate of hintCandidates) {
-    const result = await authenticateDnet(
-      ns,
-      hostname,
-      candidate,
-      authAttemptState,
-    );
-    if (result.success) {
-      logger?.success("🎉 Direkt-Hint erfolgreich authentifiziert.");
-      return candidate;
-    }
-  }
-
   if (rawData.length > 8) {
     logger?.warn(`⚠️ Zahlenfolge '${rawData}' ist zu lang (${rawData.length} Zeichen). Abbruch.`);
     return null;
   }
 
-  logger?.info(`🔢 Teste Permutationen einer ${rawData.length}-stelligen Zahl.`);
+  const candidates = getDnetHintCandidates(details);
+  if (candidates.length === 0) {
+    logger?.error("🔴 PHP 5.4 hat keine gültigen numerischen Passwortdaten.");
+    return null;
+  }
 
-  let count = 0;
-  for (const guess of permute(rawData)) {
-    if (testedCandidates.has(guess)) continue;
-    testedCandidates.add(guess);
-    count++;
+  logger?.info(
+    `🔢 Teste ${candidates.length} eindeutige Permutationen der Zahlenfolge '${rawData}'.`,
+  );
 
-    if (count % 100 === 0) {
+  for (let index = 0; index < candidates.length; index++) {
+    const guess = candidates[index];
+    if ((index + 1) % 100 === 0) {
       await ns.asleep(1);
     }
 
@@ -75,11 +44,15 @@ export async function solvePHP54(
       authAttemptState,
     );
     if (result?.success) {
-      logger?.success(`🎉 Authentifizierung nach ${count} Versuchen erfolgreich.`);
+      logger?.success(
+        `🎉 Authentifizierung nach ${index + 1} von ${candidates.length} Versuchen erfolgreich.`,
+      );
       return guess;
     }
   }
 
-  logger?.error(`🔴 Fehlgeschlagen. Keine der Permutationen war korrekt.`);
+  logger?.error(
+    `🔴 Fehlgeschlagen. Keine der ${candidates.length} Permutationen war korrekt.`,
+  );
   return null;
 }

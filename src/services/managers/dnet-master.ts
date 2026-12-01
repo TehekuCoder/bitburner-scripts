@@ -1,6 +1,7 @@
 import { NS } from "@ns";
 import {
   DNET_MASTER_PORT,
+  DNET_COOLDOWN_STATE_PORT,
 } from "/shared/constants/darknet.js";
 import type { DnetMasterMessage } from "/shared/types/network.js";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
@@ -92,11 +93,16 @@ export async function main(ns: NS): Promise<void> {
   const cooldowns = loadDnetCooldowns(ns);
   await savePasswordDatabase(ns, jsonDbFile, textDbFile, passwordDb);
   await publishDnetState(ns, cooldowns, passwordDb);
-  let mutationPromise = ns.dnet.nextMutation().then(() => true);
-  let mutationPending = true;
+  let mutationPromise = ns.dnet.nextMutation().then(() => "mutation" as const);
+  let messagePromise = ns.port
+    .nextWrite(DNET_MASTER_PORT)
+    .then(() => "message" as const);
+  let statePromise = ns.port
+    .nextWrite(DNET_COOLDOWN_STATE_PORT)
+    .then(() => "state" as const);
 
   while (true) {
-    const handle = ns.getPortHandle(DNET_MASTER_PORT);
+    const handle = ns.port.getHandle(DNET_MASTER_PORT);
     let passwordDbChanged = false;
     let cooldownsChanged = false;
 
@@ -113,7 +119,7 @@ export async function main(ns: NS): Promise<void> {
       }
     }
 
-    while (!handle.empty()) {
+    while (!handle.isEmpty()) {
       const message = parseMasterMessage(handle.read());
       if (!message) {
         logger.warn("Ungültige Meldung auf dem DNet-Master-Port verworfen.");
@@ -143,18 +149,25 @@ export async function main(ns: NS): Promise<void> {
       await publishDnetState(ns, cooldowns, passwordDb);
     }
 
-    const mutationOrSleep = await Promise.race([
+    const event = await Promise.race([
       mutationPromise,
-      ns.asleep(500).then(() => false),
+      messagePromise,
+      statePromise,
     ]);
 
-    if (mutationOrSleep && mutationPending) {
-      mutationPending = false;
+    if (event === "mutation") {
       await advanceDnetMutation(ns);
       await publishDnetState(ns, loadDnetCooldowns(ns), loadDnetPasswords(ns));
       logger.info("🔄 Darknet-Mutation erkannt; Zustands-Epoche erhöht.");
-      mutationPromise = ns.dnet.nextMutation().then(() => true);
-      mutationPending = true;
+      mutationPromise = ns.dnet.nextMutation().then(() => "mutation" as const);
+    } else if (event === "message") {
+      messagePromise = ns.port
+        .nextWrite(DNET_MASTER_PORT)
+        .then(() => "message" as const);
+    } else {
+      statePromise = ns.port
+        .nextWrite(DNET_COOLDOWN_STATE_PORT)
+        .then(() => "state" as const);
     }
   }
 }

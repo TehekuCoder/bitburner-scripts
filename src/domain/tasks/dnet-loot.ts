@@ -60,7 +60,7 @@ export async function main(ns: NS): Promise<void> {
           host: currentHost,
           password: cleanPassword,
         };
-        if (!ns.tryWritePort(DNET_MASTER_PORT, JSON.stringify(message))) {
+        if (!ns.port.tryWrite(DNET_MASTER_PORT, JSON.stringify(message))) {
           logger.error(`Cache-Passwort für ${currentHost} konnte nicht an den DNet-Master übermittelt werden.`);
         }
       }

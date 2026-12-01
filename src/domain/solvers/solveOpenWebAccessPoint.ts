@@ -12,15 +12,6 @@ export async function solveOpenWebAccessPoint(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  if (
-    !canUseDnetHeartbleed(
-      ns,
-      hostname,
-      details.requiredCharismaSkill,
-      logger,
-    )
-  ) return null;
-
   const length = details.passwordLength;
   if (!Number.isInteger(length) || length < 1) {
     logger?.warn(`OpenWebAccessPoint: ungültige Passwortlänge ${length}.`);
@@ -47,7 +38,19 @@ export async function solveOpenWebAccessPoint(
     details.passwordFormat,
   );
   if (candidates.length === 0) {
-    const heartbeat = await ns.dnet.heartbleed(hostname);
+    if (
+      !canUseDnetHeartbleed(
+        ns,
+        hostname,
+        details.requiredCharismaSkill,
+        logger,
+      )
+    ) return null;
+
+    const heartbeat = await ns.dnet.heartbleed(hostname, {
+      logsToCapture: 10,
+      peek: true,
+    });
     candidates = getOpenWebAccessPointCandidates(
       heartbeat.logs,
       hostname,

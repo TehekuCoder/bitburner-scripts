@@ -20,14 +20,22 @@ test("CloudBlare extracts the numeric code from noisy data", () => {
   );
 });
 
-test("PHP 5.4 preserves leading zeroes in its direct numeric hint", () => {
+test("PHP 5.4 returns unique permutations and preserves leading zeroes", () => {
   assert.deepEqual(
     getDnetHintCandidates({
       ...details,
       modelId: "PHP 5.4",
       data: "088",
     }),
-    ["088"],
+    ["088", "808", "880"],
+  );
+  assert.deepEqual(
+    getDnetHintCandidates({
+      ...details,
+      modelId: "PHP 5.4",
+      data: "236",
+    }),
+    ["236", "263", "326", "362", "623", "632"],
   );
 });
 

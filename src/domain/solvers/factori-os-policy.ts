@@ -35,6 +35,11 @@ export function getFactoriOsPrimeCandidates(difficulty: number): number[] {
     : [...SMALL_PRIMES];
 }
 
+export function getFactoriOsSingleDigitCandidates(passwordLength: number): string[] {
+  if (passwordLength !== 1) return [];
+  return Array.from({ length: 10 }, (_, digit) => String(digit));
+}
+
 export function parseFactoriOsDivisibility(
   logs: unknown[],
   divisor: number,

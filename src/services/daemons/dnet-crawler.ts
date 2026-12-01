@@ -22,6 +22,8 @@ import {
 import { getDeskMemoCandidates } from "../../domain/solvers/desk-memo-policy.js";
 import { getDnetHintCandidates } from "../../domain/solvers/dnet-hint-policy.js";
 import { getDnetModelPasswordCandidates } from "../../domain/solvers/dnet-model-password-candidates.js";
+import { getMathMLPasswordCandidate } from "../../domain/solvers/mathml-policy.js";
+import { isValidDnetCachedPassword } from "../../domain/solvers/dnet-cached-password-policy.js";
 
 let lastLootTime = 0;
 const lastDeploymentWarningAt = new Map<string, number>();
@@ -170,20 +172,48 @@ async function ensureSession(
 
   const hostLogger = logger.forTarget(hostname);
   const passwordCandidates = new Set<string>();
-  const cachedPassword = masterDb[hostname];
-  if (typeof cachedPassword === "string") passwordCandidates.add(cachedPassword);
-
-  if (String(details.modelId).toLowerCase().includes("deskmemo")) {
-    for (const candidate of getDeskMemoCandidates(details)) {
-      passwordCandidates.add(candidate);
-    }
+  const normalizedModelId = details.modelId.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const isPhp54 = normalizedModelId === "php54";
+  const isFactoriOs = normalizedModelId.includes("factorios");
+  const isMathML = normalizedModelId.includes("mathml");
+  const isEuroZone = normalizedModelId.includes("eurozone");
+  let hintedCandidates: string[];
+  if (isMathML) {
+    const candidate = getMathMLPasswordCandidate(
+      details.data,
+      details.passwordLength,
+    );
+    hintedCandidates = candidate === null ? [] : [candidate];
+  } else if (isEuroZone) {
+    hintedCandidates = getDnetModelPasswordCandidates(
+      details.modelId,
+      details.passwordLength,
+    );
+  } else if (normalizedModelId.includes("deskmemo")) {
+    hintedCandidates = getDeskMemoCandidates(details);
   } else {
-    for (const candidate of getDnetHintCandidates(details)) {
+    hintedCandidates = getDnetHintCandidates(details);
+  }
+  const cachedPassword = masterDb[hostname];
+  if (
+    typeof cachedPassword === "string" &&
+    (!isPhp54 || hintedCandidates.includes(cachedPassword)) &&
+    (!isMathML || hintedCandidates.includes(cachedPassword)) &&
+    (!isEuroZone || hintedCandidates.includes(cachedPassword)) &&
+    isValidDnetCachedPassword(cachedPassword, details) &&
+    (!isFactoriOs ||
+      (/^\d+$/.test(cachedPassword) &&
+        cachedPassword.length === details.passwordLength))
+  ) {
+    passwordCandidates.add(cachedPassword);
+  }
+  for (const candidate of hintedCandidates) {
+    passwordCandidates.add(candidate);
+  }
+  if (!isPhp54 && !isFactoriOs && !isMathML && !isEuroZone) {
+    for (const candidate of getDnetModelPasswordCandidates(details.modelId)) {
       passwordCandidates.add(candidate);
     }
-  }
-  for (const candidate of getDnetModelPasswordCandidates(details.modelId)) {
-    passwordCandidates.add(candidate);
   }
 
   for (const candidate of passwordCandidates) {

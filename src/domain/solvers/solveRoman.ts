@@ -7,6 +7,7 @@ import {
   decodeRomanNumeral,
   parseRomanFeedback,
   parseRomanPasswordRange,
+  resolveBellaCuoreData,
 } from "./roman-policy.js";
 
 export async function solveRoman(
@@ -16,12 +17,24 @@ export async function solveRoman(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  const rawData = String(details?.data || "").trim();
+  const data = String(details?.data ?? "");
+  const passwordHint = String(details?.passwordHint ?? "");
+  const rawData = resolveBellaCuoreData(
+    data,
+    passwordHint,
+  );
   if (!rawData) {
+    if (data.trim() || passwordHint.trim()) {
+      logger?.error(
+        `🔴 Ungültiger BellaCuore-Hinweis: "${data.trim() || passwordHint.trim()}"`,
+      );
+      return null;
+    }
     logger?.error(`🔴 Kein Text/Hint auf ${host} übergeben.`);
     return null;
   }
 
+  logger?.debug(`BellaCuore-Daten erkannt: ${rawData}.`);
   const passwordRange = parseRomanPasswordRange(rawData);
   if (!passwordRange) {
     const arabicValue = decodeRomanNumeral(rawData);

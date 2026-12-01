@@ -4,12 +4,29 @@ import {
   decodeRomanNumeral,
   parseRomanFeedback,
   parseRomanPasswordRange,
+  resolveBellaCuoreData,
 } from "../src/domain/solvers/roman-policy.ts";
 
 test("BellaCuore decodes standard Roman numerals and nulla", () => {
   assert.equal(decodeRomanNumeral("MCMXCIV"), 1994);
+  assert.equal(decodeRomanNumeral("CXII"), 112);
+  assert.equal(decodeRomanNumeral("CCLXXXVIII"), 288);
   assert.equal(decodeRomanNumeral("nulla"), 0);
   assert.equal(decodeRomanNumeral("The password is CIV"), null);
+});
+
+test("BellaCuore extracts a quoted Roman numeral from its hint when data is absent", () => {
+  assert.equal(
+    resolveBellaCuoreData(
+      "",
+      "The password is the value of the number 'CCLXXXVIII'",
+    ),
+    "CCLXXXVIII",
+  );
+  assert.equal(
+    resolveBellaCuoreData("'CCLXXXVIII'", ""),
+    "CCLXXXVIII",
+  );
 });
 
 test("BellaCuore parses an inclusive Roman numeral range", () => {

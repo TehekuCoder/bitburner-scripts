@@ -34,7 +34,7 @@ export async function main(ns: NS): Promise<void> {
     LEVEL_RANK[(flags.level as string).toUpperCase() as LogLevel] ?? 0;
   const fileAll = flags.fileAll as boolean;
 
-  const port = ns.getPortHandle(PORT_NUM);
+  const port = ns.port.getHandle(PORT_NUM);
   let currentFileSize = ns.fileExists(LOG_FILE, "home")
     ? ns.read(LOG_FILE).length
     : 0;
@@ -54,7 +54,7 @@ export async function main(ns: NS): Promise<void> {
   ns.print(`📊 Min Log-Level : ${flags.level}`);
 
   while (true) {
-    while (!port.empty()) {
+    while (!port.isEmpty()) {
       const rawPayload: unknown = port.read();
       if (!isLogPayload(rawPayload)) {
         invalidPayloadCount++;

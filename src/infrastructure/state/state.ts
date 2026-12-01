@@ -322,7 +322,7 @@ export function loadState(ns: NS): BotState | null {
 }
 
 function readStoredState(ns: NS, portNumber: number): StoredBotState | null {
-  const data = ns.getPortHandle(portNumber).peek();
+  const data = ns.port.getHandle(portNumber).peek();
   if (isPortEmpty(data)) return null;
 
   const parsed = parseStoredState(
@@ -388,10 +388,10 @@ function readStoredState(ns: NS, portNumber: number): StoredBotState | null {
 }
 
 async function acquireStateLock(ns: NS): Promise<void> {
-  const lockPort = ns.getPortHandle(STATE_LOCK_PORT);
+  const lockPort = ns.port.getHandle(STATE_LOCK_PORT);
   const owner = { pid: ns.pid, hostname: ns.getHostname() };
 
-  while (!ns.tryWritePort(STATE_LOCK_PORT, owner)) {
+  while (!ns.port.tryWrite(STATE_LOCK_PORT, owner)) {
     const currentOwner = lockPort.peek();
     if (
       isPortEmpty(currentOwner) ||
@@ -423,7 +423,7 @@ function writeStoredState(ns: NS, state: BotState): void {
     revision,
     state,
   };
-  const port = ns.getPortHandle(inactivePort);
+  const port = ns.port.getHandle(inactivePort);
 
   port.clear();
   port.write(snapshot);
@@ -455,7 +455,7 @@ export async function saveState(
       `Zustand konnte nicht in Port geschrieben werden: ${error}`,
     );
   } finally {
-    ns.getPortHandle(STATE_LOCK_PORT).clear();
+    ns.port.getHandle(STATE_LOCK_PORT).clear();
   }
 }
 
@@ -490,18 +490,18 @@ export async function patchState(
   } catch (error) {
     getLogger(ns).error(`Zustand konnte nicht gepatcht werden: ${error}`);
   } finally {
-    ns.getPortHandle(STATE_LOCK_PORT).clear();
+    ns.port.getHandle(STATE_LOCK_PORT).clear();
   }
 }
 
 export async function clearState(ns: NS): Promise<void> {
   await acquireStateLock(ns);
   try {
-    ns.getPortHandle(STATE_PORT).clear();
-    ns.getPortHandle(STATE_BACKUP_PORT).clear();
+    ns.port.getHandle(STATE_PORT).clear();
+    ns.port.getHandle(STATE_BACKUP_PORT).clear();
     getLogger(ns).info("State-Ports erfolgreich geleert.");
   } finally {
-    ns.getPortHandle(STATE_LOCK_PORT).clear();
+    ns.port.getHandle(STATE_LOCK_PORT).clear();
   }
 }
 

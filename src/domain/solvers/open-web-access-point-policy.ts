@@ -12,11 +12,6 @@ function getLogFields(
     try {
       value = JSON.parse(text);
     } catch {
-      const attempted = text.match(
-        /passwordAttempted["']?\s*[:=]\s*["']?([^"'\s,}]+)/i,
-      );
-      if (attempted && attempted[1] !== expectedAttempt) return null;
-
       const dataMatch = text.match(/data["']?\s*[:=]\s*/i);
       const dataIndex = dataMatch?.index ?? -1;
       const attemptMarker = text.search(/passwordAttempted["']?\s*[:=]/i);
@@ -24,6 +19,14 @@ function getLogFields(
         dataMatch && attemptMarker > dataIndex
           ? text.slice(dataIndex + dataMatch[0].length, attemptMarker).trim()
           : "";
+      const attempted = text.match(
+        /passwordAttempted["']?\s*[:=]\s*["']?([^"'\s,}]+)/i,
+      )?.[1];
+      if (
+        attempted &&
+        attempted !== expectedAttempt &&
+        !/Logging in with passcode:|Note to self:\s*\d+\s+and\s+\d+\s+are important/i.test(text)
+      ) return null;
       return { message: text, data };
     }
   }
@@ -31,7 +34,10 @@ function getLogFields(
   if (!isRecord(value)) return null;
   if (
     typeof value.passwordAttempted === "string" &&
-    value.passwordAttempted !== expectedAttempt
+    value.passwordAttempted !== expectedAttempt &&
+    !/Logging in with passcode:|Note to self:\s*\d+\s+and\s+\d+\s+are important/i.test(
+      `${String(value.message ?? "")} ${String(value.data ?? "")}`,
+    )
   ) return null;
 
   return {
@@ -67,6 +73,8 @@ export function getOpenWebAccessPointCandidates(
   if (!Number.isInteger(passwordLength) || passwordLength < 1) return [];
 
   const candidates = new Set<string>();
+  const importantDigitsPattern =
+    /Note to self:\s*(\d)\s+and\s+(\d)\s+are important/i;
   const hostPattern = new RegExp(
     `${escapeRegex(hostname)}:([A-Za-z0-9]+)`,
     "i",
@@ -76,6 +84,11 @@ export function getOpenWebAccessPointCandidates(
   for (const raw of logs) {
     const fields = getLogFields(raw, attemptedPassword);
     if (!fields) continue;
+    const text = `${fields.message} ${fields.data}`;
+    const importantDigits = text.match(importantDigitsPattern);
+    const requiredDigits = importantDigits
+      ? [importantDigits[1], importantDigits[2]]
+      : [];
 
     for (const text of [fields.message, fields.data]) {
       const hostMatch = text.match(hostPattern);
@@ -91,11 +104,18 @@ export function getOpenWebAccessPointCandidates(
 
     }
 
-    for (const run of fields.data.match(/[A-Za-z0-9]+/g) ?? []) {
+    const relevantData = fields.data.replace(
+      /\b\d+\s+is not important\b/gi,
+      " ",
+    );
+    for (const run of relevantData.match(/[A-Za-z0-9]+/g) ?? []) {
       if (run.length < passwordLength) continue;
       for (let start = 0; start <= run.length - passwordLength; start++) {
         const candidate = run.slice(start, start + passwordLength);
-        if (matchesFormat(candidate, passwordFormat)) candidates.add(candidate);
+        if (
+          matchesFormat(candidate, passwordFormat) &&
+          requiredDigits.every((digit) => candidate.includes(digit))
+        ) candidates.add(candidate);
       }
     }
   }

@@ -4,6 +4,7 @@ import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
 import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 import {
+  getFactoriOsSingleDigitCandidates,
   getFactoriOsPrimeCandidates,
   parseFactoriOsDivisibility,
 } from "./factori-os-policy.js";
@@ -17,6 +18,40 @@ export async function solveFactoriOs(
 ): Promise<string | null> {
   logger?.info(`⚙️ Starte Krypto-Sieb für Factori-Os auf ${host}...`);
 
+  if (details.passwordFormat !== "numeric") {
+    logger?.warn(`Factori-Os erwartet ein numerisches Passwort, erhielt ${details.passwordFormat}.`);
+    return null;
+  }
+
+  const singleDigitCandidates = getFactoriOsSingleDigitCandidates(
+    details.passwordLength,
+  );
+  if (singleDigitCandidates.length > 0) {
+    for (const candidate of singleDigitCandidates) {
+      const result = await authenticateDnet(
+        ns,
+        host,
+        candidate,
+        authAttemptState,
+      );
+      if (result.success) {
+        logger?.success(`Factori-Os-Passwort ${candidate} gefunden.`);
+        return candidate;
+      }
+      if (result.code !== 401) {
+        logger?.warn(
+          `Factori-Os: Ein-Ziffern-Suche wegen Authentifizierungscode ${result.code} abgebrochen.`,
+        );
+        return null;
+      }
+    }
+
+    logger?.warn(
+      "Factori-Os: Keines der zehn einstelligen Passwörter wurde akzeptiert.",
+    );
+    return null;
+  }
+
   if (
     !canUseDnetHeartbleed(
       ns,
@@ -25,11 +60,6 @@ export async function solveFactoriOs(
       logger,
     )
   ) return null;
-
-  if (details.passwordFormat !== "numeric") {
-    logger?.warn(`Factori-Os erwartet ein numerisches Passwort, erhielt ${details.passwordFormat}.`);
-    return null;
-  }
 
   const queryDivisibility = async (
     divisor: number,

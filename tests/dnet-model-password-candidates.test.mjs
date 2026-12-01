@@ -22,3 +22,14 @@ test("unknown models do not receive generic password guesses", () => {
     [],
   );
 });
+
+test("EuroZone uses capitalized EU country names filtered by password length", () => {
+  const sevenCharacterCandidates = getDnetModelPasswordCandidates(
+    "EuroZone",
+    7,
+  );
+  assert.ok(sevenCharacterCandidates.includes("Austria"));
+  assert.ok(sevenCharacterCandidates.includes("Belgium"));
+  assert.ok(!sevenCharacterCandidates.includes("austria"));
+  assert.ok(sevenCharacterCandidates.every((candidate) => candidate.length === 7));
+});

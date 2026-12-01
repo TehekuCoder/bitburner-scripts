@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   getRateMyPixAlphabet,
+  isValidRateMyPixCandidate,
   parseRateMyPixScore,
+  recoverPasswordByPositionScore,
 } from "../src/domain/solvers/rate-my-pix-policy.ts";
 
 test("RateMyPix maps supported formats to the generated character sets", () => {
@@ -45,4 +47,67 @@ test("RateMyPix parses the plain heartbleed log representation", () => {
     ),
     1,
   );
+});
+
+test("RateMyPix parses four-character password feedback", () => {
+  assert.equal(
+    parseRateMyPixScore(
+      [{
+        data: "🌶️🌶️🌶️/4",
+        passwordAttempted: "0123",
+      }],
+      "0123",
+      4,
+    ),
+    3,
+  );
+});
+
+test("RateMyPix accepts feedback without an attempt marker only for a fresh probe", () => {
+  assert.equal(
+    parseRateMyPixScore(
+      ["message: Not spicy enoughdata: 🌶️🌶️/5passwordAttempted:"],
+      "01000",
+      5,
+    ),
+    2,
+  );
+  assert.equal(
+    parseRateMyPixScore(
+      [{
+        data: "🌶️/5",
+        passwordAttempted: "558",
+      }],
+      "01000",
+      5,
+    ),
+    null,
+  );
+});
+
+test("RateMyPix recovers each character while comparing against the updated score", async () => {
+  const password = "55812";
+  const guessScores = [];
+  const recovered = await recoverPasswordByPositionScore(
+    "0123456789",
+    password.length,
+    async (guess) => {
+      const score = [...guess].reduce(
+        (total, character, index) =>
+          total + Number(character === password[index]),
+        0,
+      );
+      guessScores.push(score);
+      return score;
+    },
+  );
+
+  assert.equal(recovered, password);
+  assert.ok(guessScores.includes(password.length));
+});
+
+test("RateMyPix rejects cached passwords with the wrong length or alphabet", () => {
+  assert.equal(isValidRateMyPixCandidate("558", "numeric", 5), false);
+  assert.equal(isValidRateMyPixCandidate("55a12", "numeric", 5), false);
+  assert.equal(isValidRateMyPixCandidate("55812", "numeric", 5), true);
 });

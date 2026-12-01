@@ -20,6 +20,7 @@ import {
   recordDnetSuccessfulLogin,
 } from "/infrastructure/runtime/dnet-state.js";
 import { getNumericPasswordFallbackRange } from "../solvers/numeric-password-fallback-policy.js";
+import { isValidDnetCachedPassword } from "../solvers/dnet-cached-password-policy.js";
 
 const NUMERIC_FALLBACK_MAX_ATTEMPTS = 10_000;
 
@@ -63,8 +64,20 @@ export async function main(ns: NS): Promise<void> {
 
   // 1. Bekannte Passwörter aus Cache prüfen
   const cachedPw = loadDnetPasswords(ns)[host];
-  if (
+  const normalizedModelId = details.modelId.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const isPhp54 = normalizedModelId === "php54";
+  const isFactoriOs = normalizedModelId.includes("factorios");
+  const isMathML = normalizedModelId.includes("mathml");
+  const isEuroZone = normalizedModelId.includes("eurozone");
+  const cachedPasswordIsValid =
     typeof cachedPw === "string" &&
+    isValidDnetCachedPassword(cachedPw, details);
+  if (
+    !isPhp54 &&
+    !isFactoriOs &&
+    !isMathML &&
+    !isEuroZone &&
+    cachedPasswordIsValid &&
     (await tryAuthenticate(ns, host, cachedPw, logger, authAttemptState))
   ) {
     handleSuccess(ns, host, cachedPw, logger);
@@ -87,7 +100,18 @@ export async function main(ns: NS): Promise<void> {
 
   // 3. Fallback: Loot-Dateien; optionally scan a small, complete numeric range.
   let numericFallbackReason = `kein Zahlen-Fallback für Format ${details.passwordFormat}`;
-  if (password === null) {
+  if (password === null && (isPhp54 || isFactoriOs || isMathML || isEuroZone)) {
+    const modelName = isPhp54
+      ? "PHP 5.4"
+      : isFactoriOs
+        ? "Factori-Os"
+        : isMathML
+          ? "MathML"
+          : "EuroZone";
+    logger.error(
+      `${modelName}: Der modellspezifische Suchlauf war erfolglos; generische Fallbacks sind deaktiviert.`,
+    );
+  } else if (password === null) {
     logger.warn(
       `Kein Passwort durch den Modell-Solver für '${details.modelId}' auf ${host}; Wörterbuch-Attacke ist deaktiviert.`,
     );
@@ -148,7 +172,7 @@ export async function main(ns: NS): Promise<void> {
 function handleSuccess(ns: NS, host: string, pw: string, logger: Logger): void {
   recordDnetSuccessfulLogin(ns, host, pw);
   const message: DnetMasterMessage = { type: "password", host, password: pw };
-  if (!ns.tryWritePort(DNET_MASTER_PORT, JSON.stringify(message))) {
+  if (!ns.port.tryWrite(DNET_MASTER_PORT, JSON.stringify(message))) {
     logger.error(`Passwort für ${host} konnte nicht an den DNet-Master übermittelt werden.`);
   }
   logger.success(`🎉 [SUCCESS] Server gebrochen: ${host}.`);
@@ -168,7 +192,7 @@ async function setServerCooldown(
   recordDnetCooldown(ns, host, timestamp);
   await ns.write(COOLDOWN_FILE, `${host},${timestamp}\n`, "a");
   const message: DnetMasterMessage = { type: "cooldown", host, timestamp };
-  if (!ns.tryWritePort(DNET_MASTER_PORT, JSON.stringify(message))) {
+  if (!ns.port.tryWrite(DNET_MASTER_PORT, JSON.stringify(message))) {
     logger.warn(`Cooldown für ${host} konnte nicht an den DNet-Master übermittelt werden.`);
   }
 }

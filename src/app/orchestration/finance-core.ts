@@ -329,8 +329,8 @@ export async function main(ns: NS): Promise<void> {
     const pocketChangeRatio = augCostMult > 3.0 ? 0.002 : 0.01;
 
     // 2. Anfragen aus dem Port verarbeiten & in den Cache einspeisen
-    const port = ns.getPortHandle(FINANCE_PORT);
-    while (!port.empty()) {
+    const port = ns.port.getHandle(FINANCE_PORT);
+    while (!port.isEmpty()) {
       const reqData = port.read() as string;
       if (reqData !== "NULL PORT DATA") {
         try {
@@ -403,8 +403,8 @@ export async function main(ns: NS): Promise<void> {
       }
     }
 
-    const resultPort = ns.getPortHandle(FINANCE_RESULT_PORT);
-    while (!resultPort.empty()) {
+    const resultPort = ns.port.getHandle(FINANCE_RESULT_PORT);
+    while (!resultPort.isEmpty()) {
       const resultData = resultPort.read();
       if (typeof resultData !== "string" || resultData === "NULL PORT DATA") {
         continue;

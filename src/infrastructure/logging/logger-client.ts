@@ -127,7 +127,7 @@ export class LoggerClient {
     };
 
     const droppedCount = this.droppedPortTracker.record(
-      this.ns.tryWritePort(this.portNumber, payload),
+      this.ns.port.tryWrite(this.portNumber, payload),
       Date.now(),
     );
     if (droppedCount !== undefined) {

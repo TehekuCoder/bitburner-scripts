@@ -3,6 +3,10 @@ import { LoggerClient } from "/infrastructure/logging/logger-client";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
 import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
+import {
+  getAccountsManagerRange,
+  parseAccountsManagerFeedback,
+} from "./accounts-manager-policy.js";
 
 /**
  * Solver für AccountsManager - Nutzt eine binäre Suche basierend auf Feedback.
@@ -14,13 +18,6 @@ export async function solveAccountsManager(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  let low = 0;
-  let high = 100; // Standard-Fallback
-
-  logger?.info(`🔢 Starte High/Low-Solver für AccountsManager auf ${host}...`);
-
-  // 1. Testschuss abgeben, um Bereich und erste Meldung zu prüfen
-  const initResult = await authenticateDnet(ns, host, "0", authAttemptState);
   const canReadHeartbleed = canUseDnetHeartbleed(
     ns,
     host,
@@ -28,36 +25,33 @@ export async function solveAccountsManager(
     logger,
   );
 
-  if (initResult?.code === 351) {
-    logger?.error(`❌ [AccountsManager] Fehler auf ${host}: Direct Connection Required!`);
+  const range = getAccountsManagerRange(
+    String(details.passwordHint ?? ""),
+    String(details.data ?? ""),
+    details.passwordLength,
+  );
+  if (!range) {
+    logger?.error(
+      `AccountsManager: Ungültiger Zahlenbereich oder Passwortlänge (${details.passwordLength}).`,
+    );
     return null;
   }
 
-  if (initResult?.success) {
-    return "0";
-  }
+  let low = range.minimum;
+  let high = range.maximum;
+  logger?.info(
+    `🔢 AccountsManager-Suche im Bereich ${low}-${high} mit Passwortlänge ${details.passwordLength}.`,
+  );
 
-  // Grenzen dynamisch extrahieren (z.B. "between 0 and 100")
-  if (initResult?.message) {
-    const match = initResult.message.match(/between (\d+) and (\d+)/i);
-    if (match) {
-      low = parseInt(match[1], 10);
-      high = parseInt(match[2], 10);
-      logger?.debug(`🎯 Suchbereich via Nachricht erkannt: [${low} bis ${high}]`);
-    }
-  }
-
-  if (low === 0) low = 1;
-
-  // 2. Binäre Suche
   while (low <= high) {
     const guess = Math.floor((low + high) / 2);
+    const password = String(guess).padStart(details.passwordLength, "0");
     logger?.debug(`Teste Kandidat im Bereich [${low}-${high}].`);
 
     const result = await authenticateDnet(
       ns,
       host,
-      guess.toString(),
+      password,
       authAttemptState,
     );
 
@@ -68,49 +62,50 @@ export async function solveAccountsManager(
 
     if (result?.success) {
       logger?.success("🎉 Kandidat erfolgreich authentifiziert.");
-      return guess.toString();
+      return password;
     }
 
-    // 🔍 Alle Feedback-Quellen bündeln (message, data & heartbleed)
-    let feedback = "";
-    if (result?.message) feedback += " " + result.message;
-    if (result?.data) feedback += " " + String(result.data);
-
-    if (canReadHeartbleed) {
+    let feedback = parseAccountsManagerFeedback(
+      result?.message,
+      result?.data,
+      [],
+      password,
+    );
+    if (!feedback && canReadHeartbleed) {
       try {
-        const bleedData = await ns.dnet.heartbleed(host);
-        if (bleedData?.logs?.length) {
-          feedback += " " + bleedData.logs.join(" ");
-        }
-      } catch {
-        logger?.debug(`Heartbleed-Feedback für ${host} nicht verfügbar.`);
+        const heartbeat = await ns.dnet.heartbleed(host, {
+          logsToCapture: 1,
+          peek: true,
+        });
+        feedback = parseAccountsManagerFeedback(
+          "",
+          "",
+          heartbeat.logs ?? [],
+          password,
+        );
+      } catch (error) {
+        logger?.debug(
+          `Heartbleed-Feedback für ${host} nicht verfügbar: ${String(error)}`,
+        );
       }
     }
 
-    feedback = feedback.toLowerCase();
-    logger?.debug(`Combined Feedback: "${feedback.trim()}"`);
-
-    // Richtung auswerten
-    if (
-      feedback.includes("higher") ||
-      feedback.includes("greater") ||
-      feedback.includes("above")
-    ) {
+    if (feedback === "higher") {
       low = guess + 1;
-    } else if (
-      feedback.includes("lower") ||
-      feedback.includes("smaller") ||
-      feedback.includes("below")
-    ) {
+    } else if (feedback === "lower") {
       high = guess - 1;
     } else {
-      logger?.warn(`⚠️ Keinen eindeutigen Hinweis im Feedback gefunden.`);
+      logger?.warn(
+        `AccountsManager erhielt kein zu Kandidat ${password} passendes Höher/Niedriger-Feedback.`,
+      );
       return null;
     }
 
-    await ns.asleep(20);
+    await ns.sleep(1);
   }
 
-  logger?.error(`❌ Zahl im Bereich konnte nicht ermittelt werden.`);
+  logger?.error(
+    `AccountsManager-Suchbereich ${range.minimum}-${range.maximum} erschöpft.`,
+  );
   return null;
 }

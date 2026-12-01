@@ -14,7 +14,7 @@ export function submitPurchaseRequests(
   category: PurchaseCategory,
   requests: PurchaseRequest[]
 ): void {
-  const port = ns.getPortHandle(FINANCE_PORT);
+  const port = ns.port.getHandle(FINANCE_PORT);
   for (const batch of groupRequestsByCategory(category, requests)) {
     const serializedBatch: EvaluatorBatch = {
       category: batch.category as PurchaseCategory,

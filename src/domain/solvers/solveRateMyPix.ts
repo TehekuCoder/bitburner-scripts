@@ -6,6 +6,7 @@ import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 import {
   getRateMyPixAlphabet,
   parseRateMyPixScore,
+  recoverPasswordByPositionScore,
 } from "./rate-my-pix-policy.js";
 
 export async function solveRateMyPix(
@@ -15,15 +16,6 @@ export async function solveRateMyPix(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  if (
-    !canUseDnetHeartbleed(
-      ns,
-      hostname,
-      details.requiredCharismaSkill,
-      logger,
-    )
-  ) return null;
-
   const alphabet = getRateMyPixAlphabet(details.passwordFormat);
   const length = Math.floor(details.passwordLength);
   if (!alphabet || !Number.isFinite(length) || length < 1) {
@@ -33,10 +25,10 @@ export async function solveRateMyPix(
     return null;
   }
 
-  const baseline = alphabet[0].repeat(length);
   logger?.info(
     `RateMyPix: ermittle ${length} Zeichen anhand der positionsgenauen Pepper-Rückmeldung.`,
   );
+  let canReadHeartbleed: boolean | null = null;
 
   const getScore = async (guess: string): Promise<number | null> => {
     const result = await authenticateDnet(
@@ -54,7 +46,20 @@ export async function solveRateMyPix(
     );
     if (responseScore !== null) return responseScore;
 
-    const heartbeat = await ns.dnet.heartbleed(hostname);
+    if (canReadHeartbleed === null) {
+      canReadHeartbleed = canUseDnetHeartbleed(
+        ns,
+        hostname,
+        details.requiredCharismaSkill,
+        logger,
+      );
+    }
+    if (!canReadHeartbleed) return null;
+
+    const heartbeat = await ns.dnet.heartbleed(hostname, {
+      logsToCapture: 1,
+      peek: true,
+    });
     const heartbeatScore = parseRateMyPixScore(
       heartbeat.logs,
       guess,
@@ -66,45 +71,27 @@ export async function solveRateMyPix(
     return null;
   };
 
-  const baselineScore = await getScore(baseline);
-  if (baselineScore === null) return null;
-  if (baselineScore === length) return baseline;
-
-  const password = baseline.split("");
-  let attempts = 1;
-
-  for (let position = 0; position < length; position++) {
-    let resolvedCharacter: string | null = null;
-
-    for (const character of alphabet) {
-      if (character === baseline[position]) continue;
-
-      const guess = `${baseline.slice(0, position)}${character}${baseline.slice(position + 1)}`;
+  let scoreAttempts = 0;
+  const candidate = await recoverPasswordByPositionScore(
+    alphabet,
+    length,
+    async (guess) => {
+      scoreAttempts++;
       const score = await getScore(guess);
-      attempts++;
-      if (score === null) return null;
-
-      if (score === baselineScore - 1) {
-        resolvedCharacter = baseline[position];
-        break;
+      if (score !== null) {
+        logger?.debug(`RateMyPix: ${score}/${length} Chilis für Versuch ermittelt.`);
       }
-      if (score === baselineScore + 1) {
-        resolvedCharacter = character;
-        break;
-      }
-
-      if (attempts % 20 === 0) await ns.sleep(1);
-    }
-
-    if (resolvedCharacter === null) {
-      logger?.warn(`RateMyPix konnte Position ${position + 1} nicht auflösen.`);
-      return null;
-    }
-    password[position] = resolvedCharacter;
-    logger?.debug(`RateMyPix: Position ${position + 1}/${length} bestimmt.`);
+      if (scoreAttempts % 20 === 0) await ns.sleep(1);
+      return score;
+    },
+  );
+  if (candidate === null) {
+    logger?.warn(
+      "RateMyPix konnte nicht für jeden Versuch passendes Chili-Feedback ermitteln.",
+    );
+    return null;
   }
 
-  const candidate = password.join("");
   const finalResult = await authenticateDnet(
     ns,
     hostname,

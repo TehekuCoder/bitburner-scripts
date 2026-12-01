@@ -3,29 +3,29 @@ import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
 import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
+import {
+  parseNILFeedback,
+  parseNILHeartbleedFeedback,
+} from "./nil-policy.js";
 
 export async function solveNIL(
   ns: NS,
   hostname: string,
-  details: any,
+  details: ReturnType<NS["dnet"]["getServerDetails"]>,
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  if (
-    !canUseDnetHeartbleed(
-      ns,
-      hostname,
-      details.requiredCharismaSkill,
-      logger,
-    )
-  ) return null;
-
-  const len = details?.passwordLength || 5;
+  const len = details.passwordLength;
+  if (!Number.isSafeInteger(len) || len < 1) {
+    logger?.warn(`NIL: ungültige Passwortlänge ${len}.`);
+    return null;
+  }
   const digits = new Array(len).fill(0);
   const locked = new Array(len).fill(false);
+  let canReadHeartbleed: boolean | null = null;
 
   let attempts = 0;
-  const maxAttempts = len * 12;
+  const maxAttempts = len * 10;
 
   logger?.info(`Starte iterative Digits-Suche für Länge ${len}...`);
 
@@ -43,41 +43,42 @@ export async function solveNIL(
       logger?.success("🎉 Direkt-Authentifizierung erfolgreich.");
       return guess;
     }
+    if (result.code !== 401) {
+      logger?.warn(`NIL: Authentifizierung lieferte Code ${result.code}; Abbruch.`);
+      return null;
+    }
 
-    let logObj: any = null;
-    for (let check = 0; check < 5; check++) {
-      const bleed = (await ns.dnet.heartbleed(hostname)) as any;
-      const logs: string[] = bleed?.logs || [];
-
-      for (let i = logs.length - 1; i >= 0; i--) {
-        try {
-          const parsed = JSON.parse(logs[i]);
-          if (parsed && String(parsed.passwordAttempted) === guess) {
-            logObj = parsed;
-            break;
-          }
-        } catch {
-          /* Ignoriere fehlerhafte JSONs */
-        }
+    let feedback = parseNILFeedback(result.data, len);
+    if (!feedback) {
+      if (canReadHeartbleed === null) {
+        canReadHeartbleed = canUseDnetHeartbleed(
+          ns,
+          hostname,
+          details.requiredCharismaSkill,
+          logger,
+        );
       }
+      if (!canReadHeartbleed) return null;
 
-      if (logObj) break;
-      await ns.sleep(10);
+      const heartbeat = await ns.dnet.heartbleed(hostname, {
+        logsToCapture: 1,
+        peek: true,
+      });
+      feedback = parseNILHeartbleedFeedback(
+        heartbeat.logs,
+        guess,
+        len,
+      );
     }
-
-    if (!logObj || !logObj.data) {
-      continue;
+    if (!feedback) {
+      logger?.warn(
+        `NIL: kein passendes Positionsfeedback für ${guess}; Suche abgebrochen.`,
+      );
+      return null;
     }
-
-    const feedback: string[] = Array.isArray(logObj.data)
-      ? logObj.data.map((v: unknown) => String(v).trim().toLowerCase())
-      : typeof logObj.data === "string"
-      ? logObj.data.split(",").map((v: string) => v.trim().toLowerCase())
-      : [];
 
     for (let i = 0; i < len; i++) {
-      const val = feedback[i];
-      if (val === "yes" || val === "true" || val === "1") {
+      if (feedback[i]) {
         locked[i] = true;
       } else if (!locked[i]) {
         digits[i] = (digits[i] + 1) % 10;

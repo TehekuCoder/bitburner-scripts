@@ -41,7 +41,7 @@ function readCooldownFile(ns: NS): Map<string, number> {
 }
 
 function readStateSnapshot(ns: NS): DnetSharedState {
-  const data = ns.getPortHandle(DNET_COOLDOWN_STATE_PORT).peek();
+  const data = ns.port.getHandle(DNET_COOLDOWN_STATE_PORT).peek();
   const state = parseDnetStateSnapshot(data);
   if (
     typeof data === "string" &&
@@ -81,7 +81,7 @@ function writeStateSnapshot(
   hosts?: Record<string, DnetHostObservation>,
   lastMutationAt?: number,
 ): void {
-  const port = ns.getPortHandle(DNET_COOLDOWN_STATE_PORT);
+  const port = ns.port.getHandle(DNET_COOLDOWN_STATE_PORT);
   const previousState = readStateSnapshot(ns);
   port.clear();
   const state: DnetSharedState = {
