@@ -19,6 +19,7 @@ import { solvePr0verFl0 } from "./solvePr0verFl0";
 import { solveRoman } from "./solveRoman";
 import { solveZeroLogon } from "./solveZeroLogon";
 import { solveKingOfTheHill } from "./solveKingOfTheHill";
+import { solveRateMyPix } from "./solveRateMyPix";
 
 
 type SolverFunction = (
@@ -48,6 +49,7 @@ const SOLVER_REGISTRY: Record<string, SolverFunction> = {
   zerologon: solveZeroLogon,
   php54: solvePHP54,
   kingofthehill: solveKingOfTheHill,
+  ratemypixauth: solveRateMyPix,
 };
 
 function normalizeType(type?: string): string {
