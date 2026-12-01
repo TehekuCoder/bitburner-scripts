@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isLogPayload } from "../src/shared/types/logger.ts";
 import {
+  isDarknetLogPayload,
   PortDropTracker,
   shouldEmitLog,
 } from "../src/infrastructure/logging/logger-client-policy.ts";
@@ -52,6 +53,14 @@ test("logger client policy filters levels below the configured minimum", () => {
   assert.equal(shouldEmitLog(0, 1), false);
   assert.equal(shouldEmitLog(1, 1), true);
   assert.equal(shouldEmitLog(3, 1), true);
+});
+
+test("darknet logs are recognized by tag or module prefix", () => {
+  assert.equal(isDarknetLogPayload({ module: "OTHER", tags: ["darknet"] }), true);
+  assert.equal(isDarknetLogPayload({ module: "crawler-home" }), true);
+  assert.equal(isDarknetLogPayload({ module: "DNET-MASTER" }), true);
+  assert.equal(isDarknetLogPayload({ module: "SOLVER-server" }), true);
+  assert.equal(isDarknetLogPayload({ module: "STOCK", tags: ["market"] }), false);
 });
 
 test("port drop warnings are summarized and rate-limited", () => {

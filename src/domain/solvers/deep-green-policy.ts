@@ -6,12 +6,35 @@ function parseCount(value: unknown, passwordLength: number): number | null {
       ? value
       : null;
   }
+  if (Array.isArray(value)) {
+    if (value.length !== passwordLength) return null;
+    const positions = value.map(parsePositionToken);
+    return positions.some((position) => position === null)
+      ? null
+      : positions.filter(Boolean).length;
+  }
   if (typeof value !== "string") return null;
 
   const match = value.trim().match(/^(\d+)(?:\s*\/\s*(\d+))?$/);
-  if (!match || (match[2] && Number(match[2]) !== passwordLength)) return null;
-  const count = Number(match[1]);
-  return Number.isSafeInteger(count) && count <= passwordLength ? count : null;
+  if (match) {
+    if (match[2] && Number(match[2]) !== passwordLength) return null;
+    const count = Number(match[1]);
+    return Number.isSafeInteger(count) && count <= passwordLength ? count : null;
+  }
+
+  const tokens = value.split(",");
+  if (tokens.length !== passwordLength) return null;
+  const positions = tokens.map(parsePositionToken);
+  return positions.some((position) => position === null)
+    ? null
+    : positions.filter(Boolean).length;
+}
+
+function parsePositionToken(value: unknown): boolean | null {
+  const token = String(value).trim().toLowerCase();
+  if (["yes", "true", "1"].includes(token)) return true;
+  if (["yesn't", "no", "false", "0"].includes(token)) return false;
+  return null;
 }
 
 export function parseDeepGreenFeedback(

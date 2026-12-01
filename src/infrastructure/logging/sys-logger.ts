@@ -1,6 +1,7 @@
 import { NS } from "@ns";
 import { isLogPayload, LogLevel, LogPayload } from "/shared/types/logger";
 import { LEVEL_RANK } from "../../shared/constants/logger";
+import { isDarknetLogPayload } from "./logger-client-policy";
 
 export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
@@ -13,7 +14,7 @@ export async function main(ns: NS): Promise<void> {
     ["target", ""], 
     ["module", ""], 
     ["level", "ERROR"], 
-    ["fileAll", true], 
+    ["fileAll", false],
     ["tag", ""], 
     ["context", ""], 
   ]);
@@ -21,6 +22,8 @@ export async function main(ns: NS): Promise<void> {
   const PORT_NUM = flags.port as number;
   const LOG_FILE = "/logs/bitos_system.txt";
   const BACKUP_FILE = "/logs/bitos_system_old.txt";
+  const DARKNET_LOG_FILE = "/logs/bitos_darknet.txt";
+  const DARKNET_BACKUP_FILE = "/logs/bitos_darknet_old.txt";
   const MAX_LOG_SIZE = 100_000;
   const FLUSH_INTERVAL_MS = 200;
   const INVALID_PAYLOAD_WARNING_INTERVAL_MS = 30_000;
@@ -38,7 +41,11 @@ export async function main(ns: NS): Promise<void> {
   let currentFileSize = ns.fileExists(LOG_FILE, "home")
     ? ns.read(LOG_FILE).length
     : 0;
+  let currentDarknetFileSize = ns.fileExists(DARKNET_LOG_FILE, "home")
+    ? ns.read(DARKNET_LOG_FILE).length
+    : 0;
   let buffer: string[] = [];
+  let darknetBuffer: string[] = [];
   let invalidPayloadCount = 0;
   let lastInvalidPayloadWarning = 0;
 
@@ -98,6 +105,9 @@ export async function main(ns: NS): Promise<void> {
 
       const isVisible = passesLevel && passesModule && passesTarget && passesTag && passesContext;
       const formatted = formatMessage(payload);
+      if (isDarknetLogPayload(payload)) {
+        darknetBuffer.push(formatted);
+      }
 
       // 1. UI Output nur wenn Filter matchen
       if (isVisible) {
@@ -111,25 +121,56 @@ export async function main(ns: NS): Promise<void> {
     }
 
     if (buffer.length > 0) {
-      const chunk = buffer.join("\n") + "\n";
+      currentFileSize = await flushLogBuffer(
+        ns,
+        LOG_FILE,
+        BACKUP_FILE,
+        buffer,
+        currentFileSize,
+        MAX_LOG_SIZE,
+        "System",
+      );
       buffer = [];
+    }
 
-      if (currentFileSize + chunk.length > MAX_LOG_SIZE) {
-        if (ns.fileExists(LOG_FILE, "home")) {
-          const content = ns.read(LOG_FILE);
-          ns.write(BACKUP_FILE, content, "w");
-        }
-        ns.write(LOG_FILE, "", "w");
-        currentFileSize = 0;
-        ns.print(`[SYS-LOGGER] 🔄 Log-Rotation durchgeführt.`);
-      }
-
-      ns.write(LOG_FILE, chunk, "a");
-      currentFileSize += chunk.length;
+    if (darknetBuffer.length > 0) {
+      currentDarknetFileSize = await flushLogBuffer(
+        ns,
+        DARKNET_LOG_FILE,
+        DARKNET_BACKUP_FILE,
+        darknetBuffer,
+        currentDarknetFileSize,
+        MAX_LOG_SIZE,
+        "Darknet",
+      );
+      darknetBuffer = [];
     }
 
     await ns.asleep(FLUSH_INTERVAL_MS);
   }
+}
+
+async function flushLogBuffer(
+  ns: NS,
+  logFile: string,
+  backupFile: string,
+  buffer: string[],
+  currentFileSize: number,
+  maxLogSize: number,
+  label: string,
+): Promise<number> {
+  const chunk = buffer.join("\n") + "\n";
+  if (currentFileSize + chunk.length > maxLogSize) {
+    if (ns.fileExists(logFile, "home")) {
+      await ns.write(backupFile, ns.read(logFile), "w");
+    }
+    await ns.write(logFile, "", "w");
+    currentFileSize = 0;
+    ns.print(`[SYS-LOGGER] 🔄 ${label}-Log-Rotation durchgeführt.`);
+  }
+
+  await ns.write(logFile, chunk, "a");
+  return currentFileSize + chunk.length;
 }
 
 function parseFilterSet(input: string): Set<string> {

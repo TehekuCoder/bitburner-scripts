@@ -1,8 +1,29 @@
+import type { LogPayload } from "/shared/types/logger";
+
+const DARKNET_MODULE_PREFIXES = [
+  "CRAWLER-",
+  "DNET-",
+  "LOOT-",
+  "PHISH-",
+  "SOLVER-",
+];
+
 export function shouldEmitLog(
   levelRank: number,
   minimumLevelRank: number,
 ): boolean {
   return levelRank >= minimumLevelRank;
+}
+
+export function isDarknetLogPayload(
+  payload: Pick<LogPayload, "module" | "tags">,
+): boolean {
+  const moduleName = payload.module.toUpperCase();
+
+  return (
+    (payload.tags ?? []).some((tag) => tag.toLowerCase() === "darknet") ||
+    DARKNET_MODULE_PREFIXES.some((prefix) => moduleName.startsWith(prefix))
+  );
 }
 
 export class PortDropTracker {

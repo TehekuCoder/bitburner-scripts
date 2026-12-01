@@ -507,7 +507,7 @@ export async function main(ns: NS): Promise<void> {
     ns,
     `CRAWLER-${currentHost}`,
     undefined,
-    "INFO",
+    "WARN",
   );
   let lastKnownConnections: string[] = [];
   let lastHeartbeat = 0;
@@ -640,6 +640,7 @@ export async function main(ns: NS): Promise<void> {
         if (
           details &&
           details.isOnline !== false &&
+          details.isConnectedToCurrentServer &&
           !details.hasSession &&
           !inCooldown
         ) {
