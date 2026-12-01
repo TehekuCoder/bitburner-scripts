@@ -239,7 +239,7 @@ function getValidBlackOpName(nextBlackOp: { name: BladeburnerBlackOpName } | nul
 
 async function sleepNextCycle(ns: NS): Promise<void> {
   const current = ns.bladeburner.getCurrentAction();
-  if (!current || current.type === "Idle") {
+  if (!current) {
     await ns.sleep(300);
     return;
   }

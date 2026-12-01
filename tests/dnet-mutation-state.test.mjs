@@ -38,6 +38,13 @@ test("darknet state parser accepts mutation epochs", () => {
 });
 
 test("darknet state parser rejects malformed and legacy snapshots safely", () => {
+  assert.deepEqual(parseDnetStateSnapshot("NULL PORT DATA"), {
+    cooldowns: {},
+    passwords: {},
+    mutationEpoch: 0,
+    lastMutationAt: 0,
+    hosts: {},
+  });
   assert.deepEqual(parseDnetStateSnapshot("not-json"), {
     cooldowns: {},
     passwords: {},

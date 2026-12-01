@@ -101,6 +101,9 @@ export const PATHS = {
       zeroLogon: "domain/solvers/solveZeroLogon.js",
       kingOfTheHill: "domain/solvers/solveKingOfTheHill.js",
       kingOfTheHillPolicy: "domain/solvers/king-of-the-hill-policy.js",
+      deskMemoPolicy: "domain/solvers/desk-memo-policy.js",
+      dnetHintPolicy: "domain/solvers/dnet-hint-policy.js",
+      dnetHeartbleedPolicy: "domain/solvers/dnet-heartbleed-policy.js",
     },
     strategy: {
       dnetStasisPolicy: "domain/strategy/dnet-stasis-policy.js",
@@ -125,6 +128,7 @@ export const PATHS = {
     logging: {
       logger: "infrastructure/logging/sys-logger.js",
       loggerClient: "infrastructure/logging/logger-client.js",
+      loggerClientPolicy: "infrastructure/logging/logger-client-policy.js",
     },
     monitoring: {
       dashboard: "infrastructure/monitoring/sys-engine-dashboard.js",

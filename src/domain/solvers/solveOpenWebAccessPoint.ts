@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 
 export async function solveOpenWebAccessPoint(
   ns: NS,
@@ -10,6 +11,15 @@ export async function solveOpenWebAccessPoint(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
+  if (
+    !canUseDnetHeartbleed(
+      ns,
+      hostname,
+      details.requiredCharismaSkill,
+      logger,
+    )
+  ) return null;
+
   const escapedHost = hostname.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
   const leakRegex = new RegExp(`${escapedHost}:(\\w+)`, "i");
 

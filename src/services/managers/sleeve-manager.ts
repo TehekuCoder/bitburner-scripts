@@ -62,7 +62,7 @@ function isPlayerDoingBlackOps(ns: NS): boolean {
   if (!ns.bladeburner || !ns.bladeburner.inBladeburner()) return false;
   try {
     const currentAction = ns.bladeburner.getCurrentAction();
-    return currentAction?.type === "BlackOp";
+    return currentAction?.type === "Black Operations";
   } catch {
     return false;
   }

@@ -6,6 +6,7 @@ import {
   getKingOfTheHillCandidateRange,
   parseKingOfTheHillAltitude,
 } from "./king-of-the-hill-policy.js";
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 
 export async function solveKingOfTheHill(
   ns: NS,
@@ -14,6 +15,15 @@ export async function solveKingOfTheHill(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
+  if (
+    !canUseDnetHeartbleed(
+      ns,
+      host,
+      details.requiredCharismaSkill,
+      logger,
+    )
+  ) return null;
+
   let range: { minimum: number; maximum: number };
   try {
     range = getKingOfTheHillCandidateRange(

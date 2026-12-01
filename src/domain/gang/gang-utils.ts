@@ -3,6 +3,8 @@
 import { NS, GangMemberInfo, GangGenInfo } from "@ns";
 import { LoggerClient as Logger } from "/infrastructure/logging/logger-client.js";
 
+type GangTaskName = ReturnType<NS["gang"]["getTaskNames"]>[number];
+
 export const GANG_CONFIG = {
   ASCEND_THRESHOLD: 1.5,
   WANTED_PENALTY_THRESHOLD: 0.95,
@@ -141,7 +143,7 @@ function handleTasks(
     minWinChance < GANG_CONFIG.WARFARE_WIN_THRESHOLD;
 
   members.forEach((member, index) => {
-    let targetTask = "";
+    let targetTask: GangTaskName;
     const primaryStat = isHacking
       ? member.hack
       : (member.str + member.def + member.dex + member.agi) / 4;
@@ -185,7 +187,7 @@ function handleTasks(
   });
 }
 
-function getRespectTask(isHacking: boolean, stat: number): string {
+function getRespectTask(isHacking: boolean, stat: number): GangTaskName {
   if (isHacking) {
     if (stat < 300) return "Ransomware";
     if (stat < 600) return "Phishing";
@@ -197,7 +199,7 @@ function getRespectTask(isHacking: boolean, stat: number): string {
   }
 }
 
-function getMoneyTask(isHacking: boolean, stat: number): string {
+function getMoneyTask(isHacking: boolean, stat: number): GangTaskName {
   if (isHacking) {
     if (stat < 300) return "Phishing";
     if (stat < 600) return "Identity Theft";

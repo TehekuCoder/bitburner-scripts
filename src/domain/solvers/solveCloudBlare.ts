@@ -1,23 +1,20 @@
 import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client";
+import { ServerAuthDetails } from "/shared/types/network.js";
+import { getDnetHintCandidates } from "./dnet-hint-policy.js";
 
 export function solveCloudBlare(
   ns: NS,
   host: string,
-  details: any,
+  details: ServerAuthDetails,
   logger?: LoggerClient
 ): string | null {
-  const data = details?.data || "";
-  logger?.debug(`Verarbeite Data-String mit ${data.length} Zeichen.`);
-
-  // Extrahiere nur Ziffern
-  const cleaned = data.replace(/\D/g, "");
-
-  if (cleaned.length > 0) {
-    logger?.success("Numerische Lösung gefunden.");
-    return cleaned;
+  const [candidate] = getDnetHintCandidates(details);
+  if (candidate) {
+    logger?.success(`Numerischer Hint für ${host} ausgewertet.`);
+    return candidate;
   }
 
-  logger?.warn("Konnte keine Ziffern in den Serverdaten finden.");
+  logger?.warn("CloudBlare-Hint enthält keinen passenden numerischen Code.");
   return null;
 }

@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { getDnetHintCandidates } from "./dnet-hint-policy.js";
 
 function* permute(str: string): Generator<string> {
   if (str.length <= 1) {
@@ -24,15 +25,30 @@ function* permute(str: string): Generator<string> {
 export async function solvePHP54(
   ns: NS,
   hostname: string,
-  details: any,
+  details: ReturnType<NS["dnet"]["getServerDetails"]>,
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  const rawData = String(details?.data || "").trim();
+  const rawData = String(details.data || "").trim();
 
   if (!rawData) {
     logger?.error("🔴 Fehler: Keine Daten in Serverdetails gefunden.");
     return null;
+  }
+
+  const hintCandidates = getDnetHintCandidates(details);
+  const testedCandidates = new Set(hintCandidates);
+  for (const candidate of hintCandidates) {
+    const result = await authenticateDnet(
+      ns,
+      hostname,
+      candidate,
+      authAttemptState,
+    );
+    if (result.success) {
+      logger?.success("🎉 Direkt-Hint erfolgreich authentifiziert.");
+      return candidate;
+    }
   }
 
   if (rawData.length > 8) {
@@ -44,6 +60,8 @@ export async function solvePHP54(
 
   let count = 0;
   for (const guess of permute(rawData)) {
+    if (testedCandidates.has(guess)) continue;
+    testedCandidates.add(guess);
     count++;
 
     if (count % 100 === 0) {

@@ -16,8 +16,22 @@ import {
 } from "../../infrastructure/runtime/dnet-state.js";
 import type { DnetHostObservation } from "../../shared/types/network.js";
 import { chooseDnetStasisAction } from "../../domain/strategy/dnet-stasis-policy.js";
+import { getDeskMemoCandidates } from "../../domain/solvers/desk-memo-policy.js";
+import { getDnetHintCandidates } from "../../domain/solvers/dnet-hint-policy.js";
 
 let lastLootTime = 0;
+const lastDeploymentWarningAt = new Map<string, number>();
+
+function warnDeploymentBlocked(
+  logger: LoggerClient,
+  hostname: string,
+  reason: string,
+): void {
+  const now = Date.now();
+  if (now - (lastDeploymentWarningAt.get(hostname) ?? 0) < 60_000) return;
+  lastDeploymentWarningAt.set(hostname, now);
+  logger.warn(`Wurm-Ausbreitung auf ${hostname} wartet: ${reason}`);
+}
 
 /** Hilfsfunktion zum Prüfen laufender Skripte ohne ns.scriptRunning (spart 1.00 GB) */
 function isScriptRunningOnHost(
@@ -84,7 +98,10 @@ async function ensureSession(
   masterDb: Record<string, string>,
   logger: LoggerClient,
 ): Promise<boolean> {
-  if (!details || details.isOnline === false) return false;
+  if (!details || details.isOnline === false) {
+    warnDeploymentBlocked(logger, hostname, "Server ist offline oder nicht erreichbar.");
+    return false;
+  }
   if (details.hasSession) return true;
 
   const hostLogger = logger.forTarget(hostname);
@@ -95,6 +112,11 @@ async function ensureSession(
     String(details.modelId).toLowerCase().includes("zerologon")
   ) {
     passwordCandidates.push("");
+  }
+  if (String(details.modelId).toLowerCase().includes("deskmemo")) {
+    passwordCandidates.push(...getDeskMemoCandidates(details));
+  } else {
+    passwordCandidates.push(...getDnetHintCandidates(details));
   }
   passwordCandidates.push("default", "admin", "password", "letmein", "root");
 
@@ -167,7 +189,14 @@ async function deployWorm(
     masterDb,
     logger,
   );
-  if (!sessionReady) return false;
+  if (!sessionReady) {
+    warnDeploymentBlocked(
+      logger,
+      hostname,
+      `keine Session verfügbar (Passwort ${masterDb[hostname] === undefined ? "unbekannt" : "bekannt"}, direkt verbunden ${details.isConnectedToCurrentServer}).`,
+    );
+    return false;
+  }
 
   const isCrawlerRunning = isScriptRunningOnHost(ns, hostname, scriptName);
   const missingFiles = requiredFiles.filter(
@@ -178,22 +207,44 @@ async function deployWorm(
     (ns.scp(missingFiles, hostname, "home") &&
       missingFiles.every((file) => ns.fileExists(file, hostname)));
   if (!copied) {
-    hostLogger.error(
-      `Wurm-Abhängigkeiten konnten nicht vollständig übertragen werden${
-        missingFiles.length > 0 ? `: ${missingFiles.join(", ")}` : "."
-      }`,
+    warnDeploymentBlocked(
+      hostLogger,
+      hostname,
+      `Abhängigkeiten konnten nicht übertragen werden${missingFiles.length > 0 ? `: ${missingFiles.join(", ")}` : "."}`,
     );
     return false;
   }
 
   if (isCrawlerRunning) return true;
 
-  const requiredRam = ns.getScriptRam(scriptName, currentHost);
+  const requiredRam = ns.getScriptRam(scriptName, hostname);
+  if (!Number.isFinite(requiredRam) || requiredRam <= 0) {
+    warnDeploymentBlocked(
+      hostLogger,
+      hostname,
+      `Crawler-RAM auf dem Zielserver ist ungültig (${requiredRam}); möglicherweise fehlen transitive Importe.`,
+    );
+    return false;
+  }
   const maxRam = ns.getServerMaxRam(hostname);
-  if (maxRam < requiredRam) return false;
+  if (maxRam < requiredRam) {
+    warnDeploymentBlocked(
+      hostLogger,
+      hostname,
+      `zu wenig Gesamtspeicher (${maxRam} GB verfügbar, ${requiredRam} GB benötigt).`,
+    );
+    return false;
+  }
 
   const freeRam = ns.getServerMaxRam(hostname) - ns.getServerUsedRam(hostname);
-  if (freeRam < requiredRam) return false;
+  if (freeRam < requiredRam) {
+    warnDeploymentBlocked(
+      hostLogger,
+      hostname,
+      `zu wenig freier Speicher (${freeRam} GB frei, ${requiredRam} GB benötigt).`,
+    );
+    return false;
+  }
 
   const pid = ns.exec(scriptName, hostname, 1);
   if (pid > 0) {
@@ -206,6 +257,11 @@ async function deployWorm(
     );
     return true;
   }
+  warnDeploymentBlocked(
+    hostLogger,
+    hostname,
+    "ns.exec konnte den Crawler nicht starten (PID 0).",
+  );
   return false;
 }
 
@@ -374,6 +430,7 @@ export async function main(ns: NS): Promise<void> {
           // Utilities & Logging
           PATHS.domain.hacking.provision,
           PATHS.infrastructure.logging.loggerClient,
+          PATHS.infrastructure.logging.loggerClientPolicy,
           PATHS.shared.constants.logger,
           PATHS.shared.types.logger,
 
@@ -444,13 +501,32 @@ export async function main(ns: NS): Promise<void> {
 
           const SUB_SOLVER_BUFFER_RAM = 2.6;
           const solverRam = ns.getScriptRam(solverScript, currentHost);
-          const totalRequiredRam = solverRam + SUB_SOLVER_BUFFER_RAM;
           const freeRam =
             ns.getServerMaxRam(currentHost) - ns.getServerUsedRam(currentHost);
 
-          if (freeRam >= totalRequiredRam) {
+          if (!Number.isFinite(solverRam) || solverRam <= 0) {
+            warnDeploymentBlocked(
+              logger,
+              hostname,
+              `Solver-RAM für ${solverScript} auf ${currentHost} ist ungültig (${solverRam}); Datei oder Imports fehlen möglicherweise.`,
+            );
+          } else {
+            const totalRequiredRam = solverRam + SUB_SOLVER_BUFFER_RAM;
+            if (freeRam < totalRequiredRam) {
+              warnDeploymentBlocked(
+                logger,
+                hostname,
+                `Solver kann auf ${currentHost} nicht starten: ${freeRam.toFixed(2)} GB frei, ${totalRequiredRam.toFixed(2)} GB benötigt.`,
+              );
+              continue;
+            }
+
             if (ns.exec(solverScript, currentHost, 1, hostname) === 0) {
-              logger.warn(`Solver für ${hostname} konnte nicht gestartet werden.`);
+              warnDeploymentBlocked(
+                logger,
+                hostname,
+                `Solver ${solverScript} konnte auf ${currentHost} trotz ausreichendem RAM nicht starten.`,
+              );
             }
           }
         }

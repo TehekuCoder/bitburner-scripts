@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 
 export async function solveNIL(
   ns: NS,
@@ -10,6 +11,15 @@ export async function solveNIL(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
+  if (
+    !canUseDnetHeartbleed(
+      ns,
+      hostname,
+      details.requiredCharismaSkill,
+      logger,
+    )
+  ) return null;
+
   const len = details?.passwordLength || 5;
   const digits = new Array(len).fill(0);
   const locked = new Array(len).fill(false);

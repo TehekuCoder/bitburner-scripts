@@ -43,7 +43,11 @@ function readCooldownFile(ns: NS): Map<string, number> {
 function readStateSnapshot(ns: NS): DnetSharedState {
   const data = ns.getPortHandle(DNET_COOLDOWN_STATE_PORT).peek();
   const state = parseDnetStateSnapshot(data);
-  if (typeof data === "string" && data.length > 0) {
+  if (
+    typeof data === "string" &&
+    data.length > 0 &&
+    data !== "NULL PORT DATA"
+  ) {
     try {
       JSON.parse(data);
     } catch (error) {

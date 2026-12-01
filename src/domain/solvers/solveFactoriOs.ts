@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 
 export async function solveFactoriOs(
   ns: NS,
@@ -29,6 +30,15 @@ export async function solveFactoriOs(
     }
     return null;
   }
+
+  if (
+    !canUseDnetHeartbleed(
+      ns,
+      host,
+      details.requiredCharismaSkill,
+      logger,
+    )
+  ) return null;
 
   const min = Math.pow(10, len - 1);
   const max = Math.pow(10, len) - 1;

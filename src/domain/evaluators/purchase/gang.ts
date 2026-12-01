@@ -43,7 +43,7 @@ export const GangEvaluator: PurchaseEvaluator = {
 
     let info;
     let memberNames: string[];
-    let equipmentNames: string[];
+    let equipmentNames: ReturnType<NS["gang"]["getEquipmentNames"]>;
 
     try {
       info = ns.gang.getGangInformation();
@@ -56,22 +56,20 @@ export const GangEvaluator: PurchaseEvaluator = {
     const isHacking = info.isHacking;
 
     // 🟢 3. Equipment-Daten cachen
-    const equipCache = equipmentNames
-      .map((equip) => {
-        try {
-          const cost = ns.gang.getEquipmentCost(equip);
-          if (cost > currentMoney) return null;
+    const equipCache = equipmentNames.flatMap((equip) => {
+      try {
+        const cost = ns.gang.getEquipmentCost(equip);
+        if (cost > currentMoney) return [];
 
-          return {
-            name: equip,
-            cost,
-            type: ns.gang.getEquipmentType(equip),
-          };
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean) as { name: string; cost: number; type: string }[];
+        return {
+          name: equip,
+          cost,
+          type: ns.gang.getEquipmentType(equip),
+        };
+      } catch {
+        return [];
+      }
+    });
 
     if (equipCache.length === 0) return [];
 

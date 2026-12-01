@@ -10,6 +10,10 @@ export async function main(ns: NS): Promise<void> {
     const memberName = String(ns.args[1] ?? "");
     const equipName = String(ns.args[2] ?? "");
     if (!memberName || !equipName) return false;
-    return ns.gang.purchaseEquipment(memberName, equipName);
+    const equipment = ns.gang
+      .getEquipmentNames()
+      .find((name) => name === equipName);
+    if (!equipment) return false;
+    return ns.gang.purchaseEquipment(memberName, equipment);
   });
 }

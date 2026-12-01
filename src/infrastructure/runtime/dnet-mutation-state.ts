@@ -16,7 +16,11 @@ export function parseDnetStateSnapshot(rawData: unknown): DnetSharedState {
     lastMutationAt: 0,
     hosts: {},
   };
-  if (typeof rawData !== "string" || rawData.length === 0) return state;
+  if (
+    typeof rawData !== "string" ||
+    rawData.length === 0 ||
+    rawData === "NULL PORT DATA"
+  ) return state;
 
   try {
     const parsed: unknown = JSON.parse(rawData);

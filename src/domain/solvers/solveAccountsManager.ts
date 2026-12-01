@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
 
 /**
  * Solver für AccountsManager - Nutzt eine binäre Suche basierend auf Feedback.
@@ -20,6 +21,12 @@ export async function solveAccountsManager(
 
   // 1. Testschuss abgeben, um Bereich und erste Meldung zu prüfen
   const initResult = await authenticateDnet(ns, host, "0", authAttemptState);
+  const canReadHeartbleed = canUseDnetHeartbleed(
+    ns,
+    host,
+    details.requiredCharismaSkill,
+    logger,
+  );
 
   if (initResult?.code === 351) {
     logger?.error(`❌ [AccountsManager] Fehler auf ${host}: Direct Connection Required!`);
@@ -69,13 +76,15 @@ export async function solveAccountsManager(
     if (result?.message) feedback += " " + result.message;
     if (result?.data) feedback += " " + String(result.data);
 
-    try {
-      const bleedData = await ns.dnet.heartbleed(host);
-      if (bleedData?.logs?.length) {
-        feedback += " " + bleedData.logs.join(" ");
+    if (canReadHeartbleed) {
+      try {
+        const bleedData = await ns.dnet.heartbleed(host);
+        if (bleedData?.logs?.length) {
+          feedback += " " + bleedData.logs.join(" ");
+        }
+      } catch {
+        logger?.debug(`Heartbleed-Feedback für ${host} nicht verfügbar.`);
       }
-    } catch (_) {
-      // Heartbleed fehlgeschlagen oder nicht unterstützt
     }
 
     feedback = feedback.toLowerCase();
