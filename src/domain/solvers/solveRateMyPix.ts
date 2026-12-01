@@ -47,23 +47,20 @@ export async function solveRateMyPix(
     );
     if (result.success) return length;
 
-    for (let retry = 0; retry < 3; retry++) {
-      const heartbeat = await ns.dnet.heartbleed(hostname, { peek: true });
-      const score = parseRateMyPixScore(
-        heartbeat.logs,
-        guess,
-        length,
-      );
-      if (score !== null) return score;
-      await ns.sleep(10);
-    }
-
     const responseScore = parseRateMyPixScore(
       [{ passwordAttempted: guess, data: result.data }],
       guess,
       length,
     );
     if (responseScore !== null) return responseScore;
+
+    const heartbeat = await ns.dnet.heartbleed(hostname);
+    const heartbeatScore = parseRateMyPixScore(
+      heartbeat.logs,
+      guess,
+      length,
+    );
+    if (heartbeatScore !== null) return heartbeatScore;
 
     logger?.warn(`RateMyPix erhielt kein passendes Heartbleed-Feedback für ${guess}.`);
     return null;

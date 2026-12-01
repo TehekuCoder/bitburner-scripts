@@ -46,17 +46,34 @@ export class InitChemPhaseHandler implements CorpPhaseHandler {
     }
 
     const hasSmartSupply = corp.hasUnlock("Smart Supply");
+    const constants = corp.getConstants();
+
+    for (const city of CORP_CONFIG.cities) {
+      if (corp.getDivision(chem.name).cities.includes(city)) continue;
+      if (corp.getCorporation().funds < constants.officeInitialCost) {
+        log(
+          `[CHEM] Warten auf Kapital für das Büro in ${city} ($${ns.format.number(constants.officeInitialCost)})...`,
+          "DEBUG",
+        );
+        return ctx.currentPhase;
+      }
+      corp.expandCity(chem.name, city);
+    }
+
+    for (const city of CORP_CONFIG.cities) {
+      if (corp.hasWarehouse(chem.name, city)) continue;
+      if (corp.getCorporation().funds < constants.warehouseInitialCost) {
+        log(
+          `[CHEM] Warten auf Kapital für das Lagerhaus in ${city} ($${ns.format.number(constants.warehouseInitialCost)})...`,
+          "DEBUG",
+        );
+        return ctx.currentPhase;
+      }
+      corp.purchaseWarehouse(chem.name, city);
+    }
 
     // 2. Städte, Lagerhäuser, Jobs & Verkäufe einrichten
     for (const city of CORP_CONFIG.cities) {
-      if (!corp.getDivision(chem.name).cities.includes(city)) {
-        corp.expandCity(chem.name, city);
-      }
-
-      if (!corp.hasWarehouse(chem.name, city)) {
-        corp.purchaseWarehouse(chem.name, city);
-      }
-
       if (hasSmartSupply) {
         corp.setSmartSupply(chem.name, city, true);
         corp.setSmartSupplyOption(chem.name, city, "Plants", "leftovers");

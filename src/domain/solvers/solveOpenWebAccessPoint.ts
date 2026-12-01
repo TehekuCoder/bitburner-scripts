@@ -3,6 +3,7 @@ import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
 import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
+import { getOpenWebAccessPointCandidates } from "./open-web-access-point-policy.js";
 
 export async function solveOpenWebAccessPoint(
   ns: NS,
@@ -20,78 +21,60 @@ export async function solveOpenWebAccessPoint(
     )
   ) return null;
 
-  const escapedHost = hostname.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
-  const leakRegex = new RegExp(`${escapedHost}:(\\w+)`, "i");
-
-  const testedCandidates = new Set<string>();
-
-  for (let i = 0; i < 5; i++) {
-    const bleed = (await ns.dnet.heartbleed(hostname)) as any;
-    const bleedStr = typeof bleed === "string" ? bleed : JSON.stringify(bleed);
-
-    // 1. Direktes Leak-Muster
-    const leakMatch = bleedStr.match(leakRegex);
-    if (leakMatch && leakMatch[1]) {
-      const candidate = leakMatch[1];
-      if (!testedCandidates.has(candidate)) {
-        testedCandidates.add(candidate);
-        logger?.info("Passwort-Leak erkannt.");
-
-        const res = await authenticateDnet(
-          ns,
-          hostname,
-          candidate,
-          authAttemptState,
-        );
-        if (res?.success) {
-          logger?.success("🎉 Leak erfolgreich authentifiziert.");
-          return candidate;
-        }
-      }
-    }
-
-    // 2. Freitext-Muster
-    const exactMatch = bleedStr.match(/password\s*is\s*[:=]\s*(\w+)/i);
-    if (exactMatch && exactMatch[1]) {
-      const candidate = exactMatch[1];
-      if (!testedCandidates.has(candidate)) {
-        testedCandidates.add(candidate);
-
-        const res = await authenticateDnet(
-          ns,
-          hostname,
-          candidate,
-          authAttemptState,
-        );
-        if (res?.success) {
-          logger?.success("🎉 Freitext-Match erfolgreich authentifiziert.");
-          return candidate;
-        }
-      }
-    }
-
-    // 3. Fallback: Speicher-Crawl
-    const allWords = bleedStr.match(/\b\w+\b/g) || [];
-    for (const word of allWords) {
-      if (testedCandidates.has(word)) continue;
-      if (details?.passwordLength && word.length !== details.passwordLength) continue;
-
-      testedCandidates.add(word);
-      const res = await authenticateDnet(
-        ns,
-        hostname,
-        word,
-        authAttemptState,
-      );
-      if (res?.success) {
-        logger?.success("🎉 Failsafe-Kandidat erfolgreich authentifiziert.");
-        return word;
-      }
-    }
-
-    await ns.sleep(200);
+  const length = details.passwordLength;
+  if (!Number.isInteger(length) || length < 1) {
+    logger?.warn(`OpenWebAccessPoint: ungültige Passwortlänge ${length}.`);
+    return null;
   }
 
-  logger?.error(`🔴 Kein Passwort auf ${hostname} isoliert.`);
+  const probe =
+    details.passwordFormat === "numeric"
+      ? "0".repeat(length)
+      : "a".repeat(length);
+  const probeResult = await authenticateDnet(
+    ns,
+    hostname,
+    probe,
+    authAttemptState,
+  );
+  if (probeResult.success) return probe;
+
+  let candidates = getOpenWebAccessPointCandidates(
+    [{ passwordAttempted: probe, data: probeResult.data }],
+    hostname,
+    probe,
+    length,
+    details.passwordFormat,
+  );
+  if (candidates.length === 0) {
+    const heartbeat = await ns.dnet.heartbleed(hostname);
+    candidates = getOpenWebAccessPointCandidates(
+      heartbeat.logs,
+      hostname,
+      probe,
+      length,
+      details.passwordFormat,
+    );
+  }
+
+  let attempts = 0;
+  for (const candidate of new Set(candidates)) {
+    if (candidate === probe) continue;
+
+    const result = await authenticateDnet(
+      ns,
+      hostname,
+      candidate,
+      authAttemptState,
+    );
+    attempts++;
+    if (result.success) {
+      logger?.success(`🎉 OpenWebAccessPoint-Passwort nach ${attempts} Kandidaten gefunden.`);
+      return candidate;
+    }
+    if (attempts % 20 === 0) await ns.sleep(1);
+  }
+
+  logger?.warn(`OpenWebAccessPoint: kein Passwort in ${attempts} Paket-Kandidaten gefunden.`);
   return null;
 }

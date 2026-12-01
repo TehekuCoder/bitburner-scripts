@@ -10,31 +10,37 @@ export async function solvePr0verFl0(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  const len = details?.passwordLength || 8;
-
-  // Typische Buffer-Overflow Testmuster
-  const payloads = [
-    "A".repeat(len * 2),
-    "A".repeat(len + 1),
-    "A".repeat(len),
-    "0".repeat(len * 2),
-  ];
-
-  logger?.info(`🌊 Sende Buffer-Overflow Payloads an ${host}...`);
-
-  for (const payload of payloads) {
-    const result = await authenticateDnet(
-      ns,
-      host,
-      payload,
-      authAttemptState,
-    );
-    if (result?.success) {
-      logger?.success(`🎉 Overflow erfolgreich mit Payload-Länge ${payload.length}!`);
-      return payload;
-    }
+  const hintedLength = String(details?.passwordHint ?? "").match(
+    /password buffer is\s+(\d+)\s+bytes/i,
+  );
+  const reportedLength = Number(details?.passwordLength);
+  const length =
+    Number.isSafeInteger(reportedLength) && reportedLength > 0
+      ? reportedLength
+      : Number(hintedLength?.[1]);
+  if (!Number.isSafeInteger(length) || length < 1) {
+    logger?.error(`🔴 Ungültige Buffer-Länge für Pr0verFl0 auf ${host}.`);
+    return null;
   }
 
-  logger?.error(`🔴 Overflow-Versuche auf ${host} fehlgeschlagen.`);
+  const payload = "A".repeat(length * 2);
+  logger?.info(
+    `🌊 Sende Pr0verFl0-Overflow-Payload (${payload.length} Bytes) an ${host}...`,
+  );
+
+  const result = await authenticateDnet(
+    ns,
+    host,
+    payload,
+    authAttemptState,
+  );
+  if (result.success) {
+    logger?.success(
+      `🎉 Overflow erfolgreich mit Payload-Länge ${payload.length}!`,
+    );
+    return payload;
+  }
+
+  logger?.error(`🔴 Pr0verFl0-Overflow mit Buffer-Länge ${length} wurde abgelehnt.`);
   return null;
 }

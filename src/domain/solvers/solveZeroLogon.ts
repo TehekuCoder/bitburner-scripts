@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
+import { getDnetModelPasswordCandidates } from "./dnet-model-password-candidates.js";
 
 export async function solveZeroLogon(
   ns: NS,
@@ -10,19 +11,10 @@ export async function solveZeroLogon(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  const len = details?.passwordLength;
+  const candidates = getDnetModelPasswordCandidates("ZeroLogon");
+  logger?.info(`Teste ${candidates.length} ZeroLogon-Modellpasswort...`);
 
-  const candidates = [
-    "",
-    "0",
-    "00000000",
-    len ? "0".repeat(len) : "",
-  ];
-
-  const uniqueCandidates = [...new Set(candidates)];
-  logger?.info(`Starte ZeroLogon-Bypass Prüfungen...`);
-
-  for (const guess of uniqueCandidates) {
+  for (const guess of candidates) {
     const result = await authenticateDnet(ns, host, guess, authAttemptState);
     if (result?.success) {
       logger?.success("🎉 Bypass erfolgreich.");

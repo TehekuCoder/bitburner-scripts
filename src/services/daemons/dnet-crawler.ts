@@ -15,12 +15,21 @@ import {
   recordDnetSuccessfulLogin,
 } from "../../infrastructure/runtime/dnet-state.js";
 import type { DnetHostObservation } from "../../shared/types/network.js";
-import { chooseDnetStasisAction } from "../../domain/strategy/dnet-stasis-policy.js";
+import {
+  chooseDnetStasisAction,
+  hasDnetStasisOpportunity,
+} from "../../domain/strategy/dnet-stasis-policy.js";
 import { getDeskMemoCandidates } from "../../domain/solvers/desk-memo-policy.js";
 import { getDnetHintCandidates } from "../../domain/solvers/dnet-hint-policy.js";
+import { getDnetModelPasswordCandidates } from "../../domain/solvers/dnet-model-password-candidates.js";
 
 let lastLootTime = 0;
 const lastDeploymentWarningAt = new Map<string, number>();
+const syncedFileMetadata = new Map<
+  string,
+  { sourceMtime: number; targetMtime: number }
+>();
+const lastFileSyncCheckAt = new Map<string, number>();
 
 function warnDeploymentBlocked(
   logger: LoggerClient,
@@ -49,13 +58,68 @@ async function syncRequiredFiles(
   files: string[],
   source = "home",
 ): Promise<void> {
+  if (files.length === 0) return;
+
+  const checkKey = `${source}:${targetHost}`;
+  const now = Date.now();
+  if (
+    source !== targetHost &&
+    now - (lastFileSyncCheckAt.get(checkKey) ?? 0) < 30_000
+  ) return;
+
+  const filesToSync: string[] = [];
   for (const file of files) {
-    if (!ns.fileExists(file, targetHost)) {
-      if (!ns.scp(file, targetHost, source) || !ns.fileExists(file, targetHost)) {
-        throw new Error(`Datei ${file} konnte nicht nach ${targetHost} übertragen werden.`);
-      }
+    const sourceMetadata = ns.getFileMetadata(file, source);
+    if (!sourceMetadata) {
+      throw new Error(`Quelldatei ${file} fehlt auf ${source}.`);
+    }
+
+    const targetMetadata = ns.getFileMetadata(file, targetHost);
+    const snapshotKey = `${source}:${targetHost}:${file}`;
+    const previousSnapshot = syncedFileMetadata.get(snapshotKey);
+    if (
+      source !== targetHost &&
+      (!targetMetadata ||
+        !previousSnapshot ||
+        previousSnapshot.sourceMtime !== sourceMetadata.mtime ||
+        previousSnapshot.targetMtime !== targetMetadata.mtime)
+    ) {
+      filesToSync.push(file);
     }
   }
+
+  if (filesToSync.length === 0) {
+    lastFileSyncCheckAt.set(checkKey, now);
+    return;
+  }
+
+  const copied = ns.scp(filesToSync, targetHost, source);
+  if (!copied) {
+    throw new Error(
+      `ns.scp meldete einen Fehler für: ${filesToSync.join(", ")}`,
+    );
+  }
+
+  const failedFiles = filesToSync.filter((file) => {
+    if (!ns.fileExists(file, targetHost)) return true;
+
+    const sourceMetadata = ns.getFileMetadata(file, source);
+    const targetMetadata = ns.getFileMetadata(file, targetHost);
+    if (!sourceMetadata || !targetMetadata) return true;
+
+    const snapshotKey = `${source}:${targetHost}:${file}`;
+    syncedFileMetadata.set(snapshotKey, {
+      sourceMtime: sourceMetadata.mtime,
+      targetMtime: targetMetadata.mtime,
+    });
+    return false;
+  });
+  if (failedFiles.length > 0) {
+    throw new Error(
+      `Dateien konnten nicht aktuell nach ${targetHost} übertragen werden: ${failedFiles.join(", ")}`,
+    );
+  }
+  lastFileSyncCheckAt.set(checkKey, now);
 }
 
 function loadProcessedServers(ns: NS, currentHost: string): Set<string> {
@@ -105,23 +169,24 @@ async function ensureSession(
   if (details.hasSession) return true;
 
   const hostLogger = logger.forTarget(hostname);
-  const passwordCandidates: Array<string | null> = [masterDb[hostname] ?? null];
+  const passwordCandidates = new Set<string>();
+  const cachedPassword = masterDb[hostname];
+  if (typeof cachedPassword === "string") passwordCandidates.add(cachedPassword);
 
-  if (
-    details.modelId &&
-    String(details.modelId).toLowerCase().includes("zerologon")
-  ) {
-    passwordCandidates.push("");
-  }
   if (String(details.modelId).toLowerCase().includes("deskmemo")) {
-    passwordCandidates.push(...getDeskMemoCandidates(details));
+    for (const candidate of getDeskMemoCandidates(details)) {
+      passwordCandidates.add(candidate);
+    }
   } else {
-    passwordCandidates.push(...getDnetHintCandidates(details));
+    for (const candidate of getDnetHintCandidates(details)) {
+      passwordCandidates.add(candidate);
+    }
   }
-  passwordCandidates.push("default", "admin", "password", "letmein", "root");
+  for (const candidate of getDnetModelPasswordCandidates(details.modelId)) {
+    passwordCandidates.add(candidate);
+  }
 
   for (const candidate of passwordCandidates) {
-    if (candidate === null) continue;
     try {
       const sessionResult = ns.dnet.connectToSession(hostname, candidate);
       if (sessionResult.success) {
@@ -155,6 +220,9 @@ async function ensureSession(
       hostLogger.warn("Authentifizierungsanfrage ist fehlgeschlagen.");
     }
   }
+  hostLogger.debug(
+    `Session-Recovery ohne Erfolg; ${passwordCandidates.size} gespeicherte oder modellspezifische Kandidaten geprüft.`,
+  );
   return false;
 }
 
@@ -198,23 +266,18 @@ async function deployWorm(
     return false;
   }
 
-  const isCrawlerRunning = isScriptRunningOnHost(ns, hostname, scriptName);
-  const missingFiles = requiredFiles.filter(
-    (file) => !ns.fileExists(file, hostname),
-  );
-  const copied =
-    missingFiles.length === 0 ||
-    (ns.scp(missingFiles, hostname, "home") &&
-      missingFiles.every((file) => ns.fileExists(file, hostname)));
-  if (!copied) {
+  try {
+    await syncRequiredFiles(ns, hostname, requiredFiles, "home");
+  } catch (error) {
     warnDeploymentBlocked(
       hostLogger,
       hostname,
-      `Abhängigkeiten konnten nicht übertragen werden${missingFiles.length > 0 ? `: ${missingFiles.join(", ")}` : "."}`,
+      `Abhängigkeiten konnten nicht aktualisiert werden: ${String(error)}`,
     );
     return false;
   }
 
+  const isCrawlerRunning = isScriptRunningOnHost(ns, hostname, scriptName);
   if (isCrawlerRunning) return true;
 
   const requiredRam = ns.getScriptRam(scriptName, hostname);
@@ -272,6 +335,7 @@ function saveHostObservation(
   now: number,
   mutationEpoch: number,
   linkedHosts: ReadonlySet<string>,
+  stasisEligible?: boolean,
 ): void {
   const observation: DnetHostObservation = {
     hostname,
@@ -290,16 +354,57 @@ function saveHostObservation(
     observedMutationEpoch: mutationEpoch,
     lastSuccessfulLoginAt: 0,
     isStasisLinked: linkedHosts.has(hostname),
+    ...(stasisEligible === undefined ? {} : { stasisEligible }),
   };
   recordDnetHostObservation(ns, observation);
 }
 
-function getStasisCandidates(ns: NS, scriptName: string): Array<{
+function hasValuableNextServer(
+  ns: NS,
+  currentDepth: number,
+  nearbyServers: readonly string[],
+  logger: LoggerClient,
+): boolean {
+  const neighbors = [];
+  for (const hostname of nearbyServers) {
+    if (hostname === "home" || !ns.serverExists(hostname)) continue;
+
+    let details: ReturnType<NS["dnet"]["getServerDetails"]>;
+    try {
+      details = ns.dnet.getServerDetails(hostname);
+    } catch (error) {
+      logger.debug(
+        `Stasis-Prüfung für Nachbar ${hostname} fehlgeschlagen: ${String(error)}`,
+      );
+      continue;
+    }
+    if (details.isOnline === false) continue;
+
+    const files = ns.ls(hostname);
+    neighbors.push({
+      modelId: details.modelId,
+      depth: details.depth,
+      hasUsefulFile: files.some(
+        (file) =>
+          file.endsWith(".cache") ||
+          file.endsWith(".txt") ||
+          file.endsWith(".cct"),
+      ),
+    });
+  }
+  return hasDnetStasisOpportunity(currentDepth, neighbors);
+}
+
+function getStasisCandidates(
+  ns: NS,
+  scriptName: string,
+): Array<{
   hostname: string;
   depth: number;
   isOnline: boolean;
   isStationary: boolean;
   hasCrawler: boolean;
+  stasisEligible: boolean;
 }> {
   const linkedHosts = ns.dnet.getStasisLinkedServers();
   const knownHosts = loadDnetHostObservations(ns);
@@ -324,6 +429,7 @@ function getStasisCandidates(ns: NS, scriptName: string): Array<{
       hasCrawler:
         hostname !== "home" &&
         ns.ps(hostname).some((process) => process.filename === scriptName),
+      stasisEligible: knownHosts[hostname]?.stasisEligible === true,
     });
   }
   return candidates;
@@ -409,6 +515,12 @@ export async function main(ns: NS): Promise<void> {
               now,
               mutationEpoch,
               stasisLinkedHosts,
+              hasValuableNextServer(
+                ns,
+                currentDetails.depth,
+                nearbyServers,
+                logger,
+              ),
             );
           }
         } catch (error) {

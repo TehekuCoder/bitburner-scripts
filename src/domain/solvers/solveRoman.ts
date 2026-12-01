@@ -2,28 +2,12 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState } from "/shared/types/network.js";
 import { authenticateDnet } from "/infrastructure/runtime/dnet-state.js";
-
-function romanToArabic(roman: string): number {
-  const vals: Record<string, number> = {
-    I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000,
-  };
-  let total = 0;
-  const str = roman.toUpperCase();
-
-  for (let i = 0; i < str.length; i++) {
-    const cur = vals[str[i]] || 0;
-    const next = vals[str[i + 1]] || 0;
-
-    if (next > cur) {
-      total += next - cur;
-      i++;
-    } else {
-      total += cur;
-    }
-  }
-
-  return total;
-}
+import { canUseDnetHeartbleed } from "./dnet-heartbleed-policy.js";
+import {
+  decodeRomanNumeral,
+  parseRomanFeedback,
+  parseRomanPasswordRange,
+} from "./roman-policy.js";
 
 export async function solveRoman(
   ns: NS,
@@ -32,28 +16,73 @@ export async function solveRoman(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  const rawText = String(details?.data || details?.passwordHint || "").trim();
-
-  if (!rawText) {
+  const rawData = String(details?.data || "").trim();
+  if (!rawData) {
     logger?.error(`🔴 Kein Text/Hint auf ${host} übergeben.`);
     return null;
   }
 
-  const matches = rawText.match(/[IVXLCDM]+/gi) || [];
-
-  for (const romanSeq of matches) {
-    const arabicValue = romanToArabic(romanSeq);
-    if (arabicValue <= 0) continue;
-
-    const guess = arabicValue.toString();
-
+  const passwordRange = parseRomanPasswordRange(rawData);
+  if (!passwordRange) {
+    const arabicValue = decodeRomanNumeral(rawData);
+    if (arabicValue === null) {
+      logger?.error(`🔴 Ungültiger BellaCuore-Hinweis: "${rawData}"`);
+      return null;
+    }
+    const guess = String(arabicValue);
     const res = await authenticateDnet(ns, host, guess, authAttemptState);
     if (res.success) {
       logger?.success("🎉 Römische Zahl erfolgreich authentifiziert.");
       return guess;
     }
+    logger?.error("🔴 Die dekodierte römische Zahl wurde abgelehnt.");
+    return null;
   }
 
-  logger?.error("🔴 Keine passende römische Zahl gefunden.");
+  if (
+    !canUseDnetHeartbleed(
+      ns,
+      host,
+      details.requiredCharismaSkill,
+      logger,
+    )
+  ) return null;
+
+  let minimum = passwordRange.minimum;
+  let maximum = passwordRange.maximum;
+  logger?.info(`🔢 BellaCuore-Suche im Bereich ${minimum}-${maximum}...`);
+
+  while (minimum <= maximum) {
+    const guess = String(Math.floor((minimum + maximum) / 2));
+    const result = await authenticateDnet(ns, host, guess, authAttemptState);
+    if (result.success) {
+      logger?.success("🎉 Römische Zahl erfolgreich authentifiziert.");
+      return guess;
+    }
+
+    const directFeedback = `${String(result.message ?? "")} ${String(result.data ?? "")}`;
+    let feedback: "too-high" | "too-low" | null = null;
+    if (/ALTUS NIMIS/i.test(directFeedback)) feedback = "too-high";
+    if (/PARUM BREVIS/i.test(directFeedback)) feedback = "too-low";
+    if (!feedback) {
+      const heartbeat = await ns.dnet.heartbleed(host, {
+        logsToCapture: 10,
+        peek: true,
+      });
+      feedback = parseRomanFeedback(heartbeat.logs, guess);
+    }
+
+    if (feedback === "too-high") {
+      maximum = Number(guess) - 1;
+    } else if (feedback === "too-low") {
+      minimum = Number(guess) + 1;
+    } else {
+      logger?.warn(`BellaCuore erhielt kein passendes Feedback für ${guess}.`);
+      return null;
+    }
+    await ns.sleep(1);
+  }
+
+  logger?.error("🔴 BellaCuore-Suchbereich erschöpft, ohne Passwort zu finden.");
   return null;
 }

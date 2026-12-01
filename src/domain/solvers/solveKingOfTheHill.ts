@@ -68,8 +68,17 @@ export async function solveKingOfTheHill(
       return password;
     }
 
-    const heartbeat = await ns.dnet.heartbleed(host, { peek: true });
-    const feedback = parseKingOfTheHillAltitude(heartbeat.logs || []);
+    let feedback = parseKingOfTheHillAltitude(
+      [{ message: result.message, data: result.data, passwordAttempted: password }],
+      password,
+    );
+    if (!feedback) {
+      const heartbeat = await ns.dnet.heartbleed(host);
+      feedback = parseKingOfTheHillAltitude(
+        heartbeat.logs || [],
+        password,
+      );
+    }
     if (!feedback) {
       logger?.debug(`Kein Höhenfeedback für Kandidat ${password}.`);
       step = Math.max(1, Math.floor(step / 2));

@@ -19,6 +19,9 @@ import {
   recordDnetPassword,
   recordDnetSuccessfulLogin,
 } from "/infrastructure/runtime/dnet-state.js";
+import { getNumericPasswordFallbackRange } from "../solvers/numeric-password-fallback-policy.js";
+
+const NUMERIC_FALLBACK_MAX_ATTEMPTS = 10_000;
 
 export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
@@ -82,12 +85,13 @@ export async function main(ns: NS): Promise<void> {
     authAttemptState,
   );
 
-  // 3. Fallback: Wörterbuch- & Loot-Angriff
+  // 3. Fallback: Loot-Dateien; optionally scan a small, complete numeric range.
+  let numericFallbackReason = `kein Zahlen-Fallback für Format ${details.passwordFormat}`;
   if (password === null) {
     logger.warn(
-      `⚠️ Kein Solver-Ergebnis für '${details.modelId}' auf ${host}. Starte Fallbacks.`,
+      `Kein Passwort durch den Modell-Solver für '${details.modelId}' auf ${host}; Wörterbuch-Attacke ist deaktiviert.`,
     );
-    password = await dictionaryAttack(
+    password = await fileLootAttack(
       ns,
       host,
       details,
@@ -95,12 +99,28 @@ export async function main(ns: NS): Promise<void> {
       authAttemptState,
     );
     if (password === null) {
-      password = await fileLootAttack(
-        ns,
-        host,
-        details,
-        logger,
-        authAttemptState,
+      if (details.passwordFormat === "numeric") {
+        const numericResult = await numericPasswordAttack(
+          ns,
+          host,
+          details,
+          logger,
+          authAttemptState,
+        );
+        password = numericResult.password;
+        numericFallbackReason = numericResult.reason;
+      } else {
+        logger.warn(
+          `Kein numerischer Fallback für ${host}: Passwortformat ist ${details.passwordFormat}.`,
+        );
+      }
+    }
+    if (password === null) {
+      const failureReason = authAttemptState.inconclusive
+        ? "Authentifizierungsantwort war nicht aussagekräftig"
+        : `Modell-Solver ohne Passwort; Datei-Loot erfolglos; ${numericFallbackReason}`;
+      logger.error(
+        `Keine Lösung für ${host} (Modell ${details.modelId}, Format ${details.passwordFormat}, Länge ${details.passwordLength}): ${failureReason}.`,
       );
     }
   }
@@ -118,7 +138,7 @@ export async function main(ns: NS): Promise<void> {
       logger.warn(`Authentifizierung bei ${host} war nicht aussagekräftig; kein Cooldown gesetzt.`);
     }
   } else if (!authAttemptState.inconclusive) {
-    logger.warn(`⏳ Konnte ${host} nicht knacken. Aktiviere Cooldown.`);
+    logger.warn(`⏳ Aktiviere Cooldown für ${host}, da alle zulässigen Versuche erfolglos waren.`);
     await setServerCooldown(ns, host, logger);
   } else {
     logger.warn(`Authentifizierung bei ${host} war nicht aussagekräftig; kein Cooldown gesetzt.`);
@@ -153,33 +173,60 @@ async function setServerCooldown(
   }
 }
 
-async function dictionaryAttack(
+async function numericPasswordAttack(
   ns: NS,
   host: string,
   details: ServerAuthDetails,
   logger: Logger,
   authAttemptState: DnetAuthAttemptState,
-): Promise<string | null> {
-  const passwordDb = loadDnetPasswords(ns);
-  const targetLen = details.passwordLength;
-
-  for (const candidate of Object.values(passwordDb)) {
-    if (
-      candidate.length >= 30 ||
-      candidate.includes("You have discovered")
-    )
-      continue;
-    if (
-      targetLen !== undefined &&
-      candidate.length !== targetLen &&
-      candidate !== ""
-    ) continue;
-
-    if (
-      await tryAuthenticate(ns, host, candidate, logger, authAttemptState)
-    ) return candidate;
+): Promise<{ password: string | null; reason: string }> {
+  const range = getNumericPasswordFallbackRange(
+    details.passwordLength,
+    NUMERIC_FALLBACK_MAX_ATTEMPTS,
+  );
+  if ("reason" in range) {
+    const reason = range.reason === "exceeds-attempt-limit"
+      ? `vollständiger Zahlenraum überschreitet das Limit von ${NUMERIC_FALLBACK_MAX_ATTEMPTS} Versuchen`
+      : `ungültige Passwortlänge ${details.passwordLength}`;
+    logger.warn(`Numerischer Fallback für ${host} übersprungen: ${reason}.`);
+    return { password: null, reason };
   }
-  return null;
+
+  if (authAttemptState.inconclusive) {
+    const reason = "vorherige Authentifizierungsantwort war nicht aussagekräftig";
+    logger.warn(`Numerischer Fallback für ${host} übersprungen: ${reason}.`);
+    return { password: null, reason };
+  }
+
+  logger.info(
+    `Teste den vollständigen Zahlenraum ${range.minimum}-${range.maximum} (${range.count} Kandidaten) für ${host}.`,
+  );
+  for (let candidate = range.minimum; candidate <= range.maximum; candidate++) {
+    const password = String(candidate);
+    const result = await authenticateDnet(
+      ns,
+      host,
+      password,
+      authAttemptState,
+    );
+    if (result.success) {
+      logger.success(`Numerisches Passwort für ${host} nach ${candidate - range.minimum + 1} Versuchen gefunden.`);
+      return { password, reason: "erfolgreich" };
+    }
+    if (result.code !== 401) {
+      const reason = `Authentifizierung lieferte Code ${result.code}, Versuch abgebrochen`;
+      logger.warn(`Numerischer Fallback für ${host} abgebrochen: ${reason}.`);
+      return { password: null, reason };
+    }
+    if ((candidate - range.minimum + 1) % 100 === 0) {
+      await ns.sleep(1);
+    }
+  }
+
+  return {
+    password: null,
+    reason: `vollständiger Zahlenraum ${range.minimum}-${range.maximum} erfolglos`,
+  };
 }
 
 async function fileLootAttack(
@@ -195,6 +242,7 @@ async function fileLootAttack(
     const maxLen = details.passwordLength ?? 30;
 
     for (const file of files) {
+      if (authAttemptState.inconclusive) return null;
       if (!ns.scp(file, currentHost, host) || !ns.fileExists(file, currentHost)) {
         logger.warn(`Loot-Datei ${file} konnte nicht von ${host} übertragen werden.`);
         continue;
@@ -208,6 +256,7 @@ async function fileLootAttack(
       ) {
         return content;
       }
+      if (authAttemptState.inconclusive) return null;
     }
   } catch (error) {
     logger.warn(`Loot-Angriff auf ${host} fehlgeschlagen: ${String(error)}`);

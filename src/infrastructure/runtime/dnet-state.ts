@@ -134,6 +134,8 @@ export function recordDnetHostObservation(
   const previous = state.hosts[observation.hostname];
   const mergedObservation: DnetHostObservation = {
     ...observation,
+    stasisEligible:
+      observation.stasisEligible ?? previous?.stasisEligible ?? false,
     lastSuccessfulLoginAt:
       observation.lastSuccessfulLoginAt ||
       previous?.lastSuccessfulLoginAt ||

@@ -3,8 +3,11 @@ export interface KingOfTheHillAltitude {
   passwordAttempted?: number;
 }
 
-export function parseKingOfTheHillAltitude(logs: unknown[]): KingOfTheHillAltitude | null {
-  for (let index = logs.length - 1; index >= 0; index--) {
+export function parseKingOfTheHillAltitude(
+  logs: unknown[],
+  expectedAttempt?: string,
+): KingOfTheHillAltitude | null {
+  for (let index = 0; index < logs.length; index++) {
     const raw = logs[index];
     let text = "";
     if (typeof raw === "string") {
@@ -13,6 +16,12 @@ export function parseKingOfTheHillAltitude(logs: unknown[]): KingOfTheHillAltitu
       text = JSON.stringify(raw);
     }
 
+    const attemptedMatch = text.match(/passwordAttempted["']?\s*[:=]\s*["']?(\d+)/i);
+    if (
+      expectedAttempt !== undefined &&
+      attemptedMatch?.[1] !== expectedAttempt
+    ) continue;
+
     const altitudeMatch = text.match(/current altitude:\s*([\d,.]+)\s*m/i)
       ?? text.match(/(?:data["']?\s*[:=]\s*["']?)([\d,.]+)/i);
     if (!altitudeMatch) continue;
@@ -20,7 +29,6 @@ export function parseKingOfTheHillAltitude(logs: unknown[]): KingOfTheHillAltitu
     const altitude = Number(altitudeMatch[1].replace(/,/g, ""));
     if (!Number.isFinite(altitude)) continue;
 
-    const attemptedMatch = text.match(/passwordAttempted["']?\s*[:=]\s*["']?(\d+)/i);
     return {
       altitude,
       passwordAttempted: attemptedMatch
