@@ -117,7 +117,8 @@ export function parseRateMyPixScore(
   attemptedPassword: string,
   passwordLength: number,
 ): number | null {
-  for (const raw of logs) {
+  for (let index = logs.length - 1; index >= 0; index--) {
+    const raw = logs[index];
     const feedback = extractAttemptAndData(raw);
     if (
       !feedback ||

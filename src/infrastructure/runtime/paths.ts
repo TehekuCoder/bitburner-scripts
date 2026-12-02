@@ -107,6 +107,8 @@ export const PATHS = {
       mathMLPolicy: "domain/solvers/mathml-policy.js",
       euroZone: "domain/solvers/solveEuroZone.js",
       kingOfTheHillPolicy: "domain/solvers/king-of-the-hill-policy.js",
+      bigMood: "domain/solvers/solveBigMood.js",
+      bigMoodPolicy: "domain/solvers/big-mood-policy.js",
       octantVoxelPolicy: "domain/solvers/octant-voxel-policy.js",
       factoriOsPolicy: "domain/solvers/factori-os-policy.js",
       romanPolicy: "domain/solvers/roman-policy.js",

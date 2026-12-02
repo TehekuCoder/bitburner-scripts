@@ -7,6 +7,8 @@ function parseCount(value: unknown, passwordLength: number): number | null {
       : null;
   }
   if (Array.isArray(value)) {
+    const scorePair = parseExactAndMisplaced(value, passwordLength);
+    if (scorePair !== null) return scorePair;
     if (value.length !== passwordLength) return null;
     const positions = value.map(parsePositionToken);
     return positions.some((position) => position === null)
@@ -23,11 +25,33 @@ function parseCount(value: unknown, passwordLength: number): number | null {
   }
 
   const tokens = value.split(",");
+  const scorePair = parseExactAndMisplaced(tokens, passwordLength);
+  if (scorePair !== null) return scorePair;
   if (tokens.length !== passwordLength) return null;
   const positions = tokens.map(parsePositionToken);
   return positions.some((position) => position === null)
     ? null
     : positions.filter(Boolean).length;
+}
+
+function parseExactAndMisplaced(
+  values: readonly unknown[],
+  passwordLength: number,
+): number | null {
+  if (values.length !== 2) return null;
+  const [exact, misplaced] = values.map((value) =>
+    typeof value === "number" ? value : Number(String(value).trim()),
+  );
+  if (
+    !Number.isSafeInteger(exact) ||
+    !Number.isSafeInteger(misplaced) ||
+    exact < 0 ||
+    misplaced < 0 ||
+    exact + misplaced > passwordLength
+  ) {
+    return null;
+  }
+  return exact;
 }
 
 function parsePositionToken(value: unknown): boolean | null {

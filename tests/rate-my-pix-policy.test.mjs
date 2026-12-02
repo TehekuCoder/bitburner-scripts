@@ -49,6 +49,16 @@ test("RateMyPix parses the plain heartbleed log representation", () => {
   );
 });
 
+test("RateMyPix selects the newest matching feedback among captured log chatter", () => {
+  const logs = [
+    "message: Not spicy enoughdata: 0/5passwordAttempted: 40000code: 401",
+    "message: heartbeat check (alive)",
+    "message: Not spicy enoughdata: 🌶️/5passwordAttempted: 40000code: 401",
+  ];
+
+  assert.equal(parseRateMyPixScore(logs, "40000", 5), 1);
+});
+
 test("RateMyPix parses four-character password feedback", () => {
   assert.equal(
     parseRateMyPixScore(

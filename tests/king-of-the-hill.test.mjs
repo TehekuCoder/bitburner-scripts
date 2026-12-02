@@ -21,8 +21,16 @@ test("KingOfTheHill parses altitude and attempted password from logs", () => {
     }),
   ], "95");
 
-  assert.equal(feedback?.altitude, 7788.00783);
+  assert.equal(feedback?.altitude, 7788.007830714048);
   assert.equal(feedback?.passwordAttempted, 95);
+});
+
+test("KingOfTheHill prefers precise scientific-notation data over rounded altitude text", () => {
+  const feedback = parseKingOfTheHillAltitude([
+    "message: current altitude: 0.00000 m; highest peak: 10,000 mdata: 8.277657269336976e-7passwordAttempted: 116code: 401",
+  ], "116");
+
+  assert.equal(feedback?.altitude, 8.277657269336976e-7);
 });
 
 test("KingOfTheHill builds bounded numeric password ranges", () => {

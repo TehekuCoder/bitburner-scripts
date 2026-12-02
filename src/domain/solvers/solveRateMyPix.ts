@@ -57,7 +57,7 @@ export async function solveRateMyPix(
     if (!canReadHeartbleed) return null;
 
     const heartbeat = await ns.dnet.heartbleed(hostname, {
-      logsToCapture: 1,
+      logsToCapture: 10,
       peek: true,
     });
     const heartbeatScore = parseRateMyPixScore(

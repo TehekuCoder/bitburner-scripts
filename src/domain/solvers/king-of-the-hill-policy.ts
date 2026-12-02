@@ -7,7 +7,8 @@ export function parseKingOfTheHillAltitude(
   logs: unknown[],
   expectedAttempt?: string,
 ): KingOfTheHillAltitude | null {
-  for (let index = 0; index < logs.length; index++) {
+  const numericPattern = "[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[-+]?\\d+)?";
+  for (let index = logs.length - 1; index >= 0; index--) {
     const raw = logs[index];
     let text = "";
     if (typeof raw === "string") {
@@ -22,11 +23,14 @@ export function parseKingOfTheHillAltitude(
       attemptedMatch?.[1] !== expectedAttempt
     ) continue;
 
-    const altitudeMatch = text.match(/current altitude:\s*([\d,.]+)\s*m/i)
-      ?? text.match(/(?:data["']?\s*[:=]\s*["']?)([\d,.]+)/i);
+    const altitudeMatch = text.match(
+      new RegExp(`data["']?\\s*[:=]\\s*["']?(${numericPattern})`, "i"),
+    ) ?? text.match(
+      new RegExp(`current altitude:\\s*(${numericPattern})\\s*m`, "i"),
+    );
     if (!altitudeMatch) continue;
 
-    const altitude = Number(altitudeMatch[1].replace(/,/g, ""));
+    const altitude = Number(altitudeMatch[1]);
     if (!Number.isFinite(altitude)) continue;
 
     return {
