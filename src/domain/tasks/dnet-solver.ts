@@ -4,7 +4,7 @@ import {
   DnetAuthAttemptState,
   ServerAuthDetails,
 } from "/shared/types/network.js";
-import { runSolver } from "../solvers/solveManager";
+import { getDnetModelSolverWorkerPath } from "./dnet-solver-worker-policy.js";
 import {
   COOLDOWN_MS,
   COOLDOWN_FILE,
@@ -89,11 +89,10 @@ export async function main(ns: NS): Promise<void> {
   );
 
   // 2. Krypto-Solver ausführen
-  let password = await runSolver(
+  let password = await runModelSolverWorker(
     ns,
     host,
     details.modelId || "Unknown",
-    details,
     logger,
     authAttemptState,
   );
@@ -167,6 +166,80 @@ export async function main(ns: NS): Promise<void> {
   } else {
     logger.warn(`Authentifizierung bei ${host} war nicht aussagekräftig; kein Cooldown gesetzt.`);
   }
+}
+
+async function runModelSolverWorker(
+  ns: NS,
+  host: string,
+  modelId: string,
+  logger: Logger,
+  authAttemptState: DnetAuthAttemptState,
+): Promise<string | null> {
+  const workerPath = getDnetModelSolverWorkerPath(modelId);
+  if (!workerPath) {
+    logger.warn(`Kein passender Solver für Modell '${modelId}' registriert.`);
+    return null;
+  }
+  const currentHost = ns.getHostname();
+  if (!ns.fileExists(workerPath, currentHost)) {
+    logger.warn(`Modell-Solver-Worker ${workerPath} fehlt auf ${currentHost}.`);
+    return null;
+  }
+
+  const resultFile = `/dnet-solver-result-${ns.pid}.txt`;
+  ns.rm(resultFile, currentHost);
+
+  const workerPid = ns.exec(
+    workerPath,
+    currentHost,
+    1,
+    host,
+    ns.pid,
+    modelId,
+  );
+  if (workerPid === 0) {
+    logger.warn(`Modell-Solver-Worker ${workerPath} konnte nicht gestartet werden.`);
+    return null;
+  }
+
+  while (ns.isRunning(workerPid)) {
+    await ns.sleep(20);
+  }
+
+  if (!ns.fileExists(resultFile, currentHost)) {
+    authAttemptState.inconclusive = true;
+    logger.warn(
+      `Modell-Solver-Worker ${workerPath} endete ohne Ergebnisdatei; Fallbacks werden begrenzt.`,
+    );
+    return null;
+  }
+
+  const rawResult = ns.read(resultFile);
+  ns.rm(resultFile, currentHost);
+  let parsedResult: unknown;
+  try {
+    parsedResult = JSON.parse(rawResult);
+  } catch (error: unknown) {
+    authAttemptState.inconclusive = true;
+    logger.error(`Ungültige Solver-Worker-Antwort von ${workerPath}: ${String(error)}`);
+    return null;
+  }
+
+  if (
+    !parsedResult ||
+    typeof parsedResult !== "object" ||
+    !("password" in parsedResult) ||
+    !("inconclusive" in parsedResult) ||
+    (parsedResult.password !== null && typeof parsedResult.password !== "string") ||
+    typeof parsedResult.inconclusive !== "boolean"
+  ) {
+    authAttemptState.inconclusive = true;
+    logger.error(`Solver-Worker ${workerPath} lieferte ein ungültiges Ergebnis.`);
+    return null;
+  }
+
+  authAttemptState.inconclusive ||= parsedResult.inconclusive;
+  return parsedResult.password;
 }
 
 function handleSuccess(ns: NS, host: string, pw: string, logger: Logger): void {

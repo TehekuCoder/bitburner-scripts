@@ -23,6 +23,7 @@ import { getDnetHintCandidates } from "../../domain/solvers/dnet-hint-policy.js"
 import { getDnetModelPasswordCandidates } from "../../domain/solvers/dnet-model-password-candidates.js";
 import { getMathMLPasswordCandidate } from "../../domain/solvers/mathml-policy.js";
 import { isValidDnetCachedPassword } from "../../domain/solvers/dnet-cached-password-policy.js";
+import { getDnetModelSolverWorkerPath } from "../../domain/tasks/dnet-solver-worker-policy.js";
 
 let lastLootTime = 0;
 const SESSION_RECOVERY_RETRY_MS = 30_000;
@@ -578,6 +579,9 @@ export async function main(ns: NS): Promise<void> {
           scriptName,
           PATHS.services.daemons.crawler,
           PATHS.domain.tasks.dnetSolver,
+          PATHS.domain.tasks.dnetSolverWorker,
+          PATHS.domain.tasks.dnetSolverWorkerPolicy,
+          ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
           PATHS.domain.tasks.loot,
           PATHS.domain.tasks.phish,
 
@@ -654,17 +658,28 @@ export async function main(ns: NS): Promise<void> {
 
           const SUB_SOLVER_BUFFER_RAM = 2.6;
           const solverRam = ns.getScriptRam(solverScript, currentHost);
+          const workerPath = getDnetModelSolverWorkerPath(details.modelId);
+          const workerRam = workerPath
+            ? ns.getScriptRam(workerPath, currentHost)
+            : 0;
           const freeRam =
             ns.getServerMaxRam(currentHost) - ns.getServerUsedRam(currentHost);
 
-          if (!Number.isFinite(solverRam) || solverRam <= 0) {
+          if (
+            !Number.isFinite(solverRam) ||
+            solverRam <= 0 ||
+            !Number.isFinite(workerRam) ||
+            workerRam < 0 ||
+            (workerPath !== null && workerRam === 0)
+          ) {
             warnDeploymentBlocked(
               logger,
               hostname,
-              `Solver-RAM für ${solverScript} auf ${currentHost} ist ungültig (${solverRam}); Datei oder Imports fehlen möglicherweise.`,
+              `Solver-RAM auf ${currentHost} ist ungültig (Dispatcher ${solverRam}, Modell-Worker ${workerRam}); Dateien oder Imports fehlen möglicherweise.`,
             );
           } else {
-            const totalRequiredRam = solverRam + SUB_SOLVER_BUFFER_RAM;
+            const totalRequiredRam =
+              solverRam + workerRam + SUB_SOLVER_BUFFER_RAM;
             if (freeRam < totalRequiredRam) {
               warnDeploymentBlocked(
                 logger,
