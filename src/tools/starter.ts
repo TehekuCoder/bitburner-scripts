@@ -19,6 +19,9 @@ const FLAG_SCHEMA: [string, string | boolean | number | string[]][] = [
   ["disable-hacknet", false],
   ["disable-stock", false],
   ["disable-batcher", false],
+  ["disable-darknet", false],
+  ["disable-ipvgo", false],
+  ["disable-stanek", false],
 ];
 
 export function autocomplete(data: AutocompleteData, args: string[]): string[] {
@@ -53,6 +56,9 @@ function printHelp(ns: NS): void {
   ns.print("  --disable-hacknet   Deaktiviert Hacknet-Upgrades");
   ns.print("  --disable-stock     Deaktiviert Börsen-Handel");
   ns.print("  --disable-batcher   Deaktiviert Hacking-Batcher");
+  ns.print("  --disable-darknet   Deaktiviert Darknet und seine Crawler");
+  ns.print("  --disable-ipvgo     Deaktiviert den IPvGO-Manager");
+  ns.print("  --disable-stanek    Deaktiviert Stanek und seine Charger");
   ns.print("=================================================");
 }
 
@@ -84,6 +90,9 @@ export async function main(ns: NS): Promise<void> {
   if (flags["disable-hacknet"]) disabledModules.push("hacknet");
   if (flags["disable-stock"]) disabledModules.push("stock");
   if (flags["disable-batcher"]) disabledModules.push("batcher");
+  if (flags["disable-darknet"]) disabledModules.push("darknet");
+  if (flags["disable-ipvgo"]) disabledModules.push("ipvgo");
+  if (flags["disable-stanek"]) disabledModules.push("stanek");
 
   const strategyPatch: Record<string, any> = {};
 

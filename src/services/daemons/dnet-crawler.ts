@@ -33,6 +33,8 @@ let lastLootTime = 0;
 const SESSION_RECOVERY_RETRY_MS = 30_000;
 const STASIS_CHECK_INTERVAL_MS = 30_000;
 const LABYRINTH_RETRY_MS = 60_000;
+const SLOW_CYCLE_THRESHOLD_MS = 500;
+const SLOW_CYCLE_WARN_COOLDOWN_MS = 60_000;
 const lastDeploymentWarningAt = new Map<string, number>();
 const lastLabyrinthWorkerStartAt = new Map<string, number>();
 const lastSolverSkipNoticeAt = new Map<string, number>();
@@ -611,9 +613,14 @@ export async function main(ns: NS): Promise<void> {
   let lastHeartbeat = 0;
   let lastStasisCheckAt = 0;
   let lastStasisMutationEpoch = -1;
+  let lastSlowCycleWarningAt = 0;
   const HEARTBEAT_INTERVAL_MS = 60_000;
 
   while (true) {
+    const cycleStart = performance.now();
+    let nearbyCount = 0;
+    let deploymentChecks = 0;
+    let solverStarts = 0;
     try {
       const now = Date.now();
 
@@ -637,6 +644,7 @@ export async function main(ns: NS): Promise<void> {
       }
 
       const nearbyServers: string[] = ns.dnet.probe() || [];
+      nearbyCount = nearbyServers.length;
       lastKnownConnections = nearbyServers;
       const stasisLinkedHosts = new Set(ns.dnet.getStasisLinkedServers());
       const mutationEpoch = loadDnetMutationEpoch(ns);
@@ -670,6 +678,7 @@ export async function main(ns: NS): Promise<void> {
 
       for (const hostname of nearbyServers) {
         if (hostname === "home" || !ns.serverExists(hostname)) continue;
+        deploymentChecks++;
 
         // Liste aller Abhängigkeiten & Task-Skripte
         const REQUIRED_FILES = [
@@ -808,12 +817,15 @@ export async function main(ns: NS): Promise<void> {
               continue;
             }
 
-            if (ns.exec(solverScript, currentHost, 1, hostname) === 0) {
+            const solverPid = ns.exec(solverScript, currentHost, 1, hostname);
+            if (solverPid === 0) {
               warnDeploymentBlocked(
                 logger,
                 hostname,
                 `Solver ${solverScript} konnte auf ${currentHost} trotz ausreichendem RAM nicht starten.`,
               );
+            } else {
+              solverStarts++;
             }
           }
         }
@@ -856,6 +868,29 @@ export async function main(ns: NS): Promise<void> {
     } catch (err: unknown) {
       logger.error(
         `🚨 Fehler im Crawler-Loop auf ${currentHost}: ${String(err)}`,
+      );
+    }
+
+    const cycleDurationMs = performance.now() - cycleStart;
+    const warningNow = Date.now();
+    if (
+      cycleDurationMs >= SLOW_CYCLE_THRESHOLD_MS &&
+      warningNow - lastSlowCycleWarningAt >= SLOW_CYCLE_WARN_COOLDOWN_MS
+    ) {
+      lastSlowCycleWarningAt = warningNow;
+      logger.warn(
+        `Langsamer Darknet-Zyklus auf ${currentHost}: ${cycleDurationMs.toFixed(1)}ms; ` +
+          `${nearbyCount} Nachbarn, ${deploymentChecks} Deployment-Prüfungen, ` +
+          `${solverStarts} Solver gestartet.`,
+        undefined,
+        {
+          context: {
+            durationMs: Math.round(cycleDurationMs),
+            nearbyCount,
+            deploymentChecks,
+            solverStarts,
+          },
+        },
       );
     }
 

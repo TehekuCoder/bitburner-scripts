@@ -4,6 +4,7 @@ import {
   getAllRootedServersIncludingPurchased,
   getAllServers,
 } from "/infrastructure/network/network";
+import { loadDnetHostObservations } from "/infrastructure/runtime/dnet-state";
 import { PATHS } from "/infrastructure/runtime/paths";
 import { loadState } from "/infrastructure/state/state";
 import { hasSingularity, hasGang, hasSleeve, hasCorporation, isCorporationViable, isStockViable } from "/lib/utils";
@@ -51,6 +52,7 @@ export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
   const logger = new LoggerClient(ns, "SysOrchestrator");
   logger.info("⚡ BitOS System-Orchestrator initiiert.");
+  let darknetCrawlerCleanupComplete = false;
 
   const daemons: DaemonConfig[] = [
     {
@@ -393,6 +395,10 @@ export async function main(ns: NS): Promise<void> {
           daemon.enabledInBn8MinimalMode === true,
         ) && (!daemon.condition || daemon.condition(ns));
       if (!daemonEnabled) {
+        if (daemon.name === "Network Crawler" && !darknetCrawlerCleanupComplete) {
+          stopDarknetCrawlers(ns, logger);
+          darknetCrawlerCleanupComplete = true;
+        }
         if (isRunning) {
           logger.warn(
             `🛑 Modus/Deaktivierung erkannt: Beende Daemon ${daemon.name}...`,
@@ -405,6 +411,10 @@ export async function main(ns: NS): Promise<void> {
           stopNetworkPayload(ns, PATHS.services.payloads.share);
         }
         continue;
+      }
+
+      if (daemon.name === "Network Crawler") {
+        darknetCrawlerCleanupComplete = false;
       }
 
       if (isRunning) continue;
@@ -627,6 +637,34 @@ function stopNetworkPayload(ns: NS, scriptPath: string): void {
   for (const host of getAllRootedServersIncludingPurchased(ns)) {
     for (const process of ns.ps(host)) {
       if (process.filename.endsWith(scriptName)) ns.kill(process.pid);
+    }
+  }
+}
+
+function stopDarknetCrawlers(ns: NS, logger: LoggerClient): void {
+  const crawlerName = PATHS.services.daemons.crawler
+    .replace(/\\/g, "/")
+    .split("/")
+    .pop()!
+    .replace(/\.ts$/, ".js");
+  const hosts = new Set([
+    "home",
+    ...Object.keys(loadDnetHostObservations(ns)),
+  ]);
+
+  for (const host of hosts) {
+    if (!ns.serverExists(host)) continue;
+
+    for (const process of ns.ps(host)) {
+      const processName = process.filename
+        .replace(/\\/g, "/")
+        .split("/")
+        .pop();
+      if (processName !== crawlerName) continue;
+
+      if (ns.scriptKill(process.filename, host)) {
+        logger.warn(`🛑 Beende Darknet-Crawler auf ${host}.`);
+      }
     }
   }
 }
