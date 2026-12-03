@@ -138,6 +138,7 @@ export const PATHS = {
       cctSolver: "domain/tasks/cct-solver.js",
       company: "domain/tasks/company.js",
       crime: "domain/tasks/crime.js",
+      dnetCrawlerPolicy: "domain/tasks/dnet-crawler-policy.js",
       loot: "domain/tasks/dnet-loot.js",
       phish: "domain/tasks/dnet-phish.js",
       dnetSolver: "domain/tasks/dnet-solver.js",

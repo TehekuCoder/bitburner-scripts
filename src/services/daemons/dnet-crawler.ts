@@ -28,11 +28,13 @@ import {
   isDnetModelSolverSkipped,
 } from "../../domain/tasks/dnet-solver-worker-policy.js";
 import { isMercilessLabyrinthHost } from "../../domain/tasks/dnet-labyrinth-policy.js";
+import { getDnetCrawlerIdleDelayMs } from "../../domain/tasks/dnet-crawler-policy.js";
 
 let lastLootTime = 0;
 const SESSION_RECOVERY_RETRY_MS = 30_000;
 const STASIS_CHECK_INTERVAL_MS = 30_000;
 const LABYRINTH_RETRY_MS = 60_000;
+const FILE_SYNC_CHECK_INTERVAL_MS = 30_000;
 const SLOW_CYCLE_THRESHOLD_MS = 500;
 const SLOW_CYCLE_WARN_COOLDOWN_MS = 60_000;
 const lastDeploymentWarningAt = new Map<string, number>();
@@ -68,6 +70,20 @@ function isScriptRunningOnHost(
   return ns.ps(targetHost).some((proc) => proc.filename === scriptName);
 }
 
+function isFileSyncCheckDue(
+  source: string,
+  targetHost: string,
+  now: number,
+): boolean {
+  if (source === targetHost) return true;
+
+  const checkKey = `${source}:${targetHost}`;
+  return (
+    now - (lastFileSyncCheckAt.get(checkKey) ?? 0) >=
+    FILE_SYNC_CHECK_INTERVAL_MS
+  );
+}
+
 /** Schlanker Dateitransfer ohne schwere Hacking-/Share-Abhängigkeiten */
 async function syncRequiredFiles(
   ns: NS,
@@ -77,12 +93,9 @@ async function syncRequiredFiles(
 ): Promise<void> {
   if (files.length === 0) return;
 
-  const checkKey = `${source}:${targetHost}`;
   const now = Date.now();
-  if (
-    source !== targetHost &&
-    now - (lastFileSyncCheckAt.get(checkKey) ?? 0) < 30_000
-  ) return;
+  const checkKey = `${source}:${targetHost}`;
+  if (!isFileSyncCheckDue(source, targetHost, now)) return;
 
   const filesToSync: string[] = [];
   for (const file of files) {
@@ -268,6 +281,11 @@ async function ensureSession(
   return false;
 }
 
+interface WormDeploymentResult {
+  details: ReturnType<NS["dnet"]["getServerDetails"]> | null;
+  started: boolean;
+}
+
 async function deployWorm(
   ns: NS,
   hostname: string,
@@ -276,10 +294,24 @@ async function deployWorm(
   logger: LoggerClient,
   requiredFiles: string[],
   mutationEpoch: number,
-): Promise<boolean> {
+): Promise<WormDeploymentResult> {
   const currentHost = ns.getHostname();
 
-  if (hostname === "home" || !ns.serverExists(hostname)) return false;
+  if (hostname === "home" || !ns.serverExists(hostname)) {
+    return { details: null, started: false };
+  }
+
+  const crawlerAlreadyRunning = isScriptRunningOnHost(
+    ns,
+    hostname,
+    scriptName,
+  );
+  if (
+    crawlerAlreadyRunning &&
+    !isFileSyncCheckDue("home", hostname, Date.now())
+  ) {
+    return { details: null, started: false };
+  }
 
   const hostLogger = logger.forTarget(hostname);
   let details: ReturnType<NS["dnet"]["getServerDetails"]> | null = null;
@@ -290,7 +322,7 @@ async function deployWorm(
     logger.forTarget(hostname).warn(
       `Darknet-Serverdetails konnten nicht geladen werden: ${String(error)}`,
     );
-    return false;
+    return { details: null, started: false };
   }
 
   const sessionReady = await ensureSession(
@@ -307,7 +339,7 @@ async function deployWorm(
       hostname,
       `keine Session verfügbar (Passwort ${masterDb[hostname] === undefined ? "unbekannt" : "bekannt"}, direkt verbunden ${details.isConnectedToCurrentServer}).`,
     );
-    return false;
+    return { details, started: false };
   }
 
   try {
@@ -318,11 +350,15 @@ async function deployWorm(
       hostname,
       `Abhängigkeiten konnten nicht aktualisiert werden: ${String(error)}`,
     );
-    return false;
+    return { details, started: false };
   }
 
-  const isCrawlerRunning = isScriptRunningOnHost(ns, hostname, scriptName);
-  if (isCrawlerRunning) return true;
+  if (
+    crawlerAlreadyRunning ||
+    isScriptRunningOnHost(ns, hostname, scriptName)
+  ) {
+    return { details, started: false };
+  }
 
   const requiredRam = ns.getScriptRam(scriptName, hostname);
   if (!Number.isFinite(requiredRam) || requiredRam <= 0) {
@@ -331,7 +367,7 @@ async function deployWorm(
       hostname,
       `Crawler-RAM auf dem Zielserver ist ungültig (${requiredRam}); möglicherweise fehlen transitive Importe.`,
     );
-    return false;
+    return { details, started: false };
   }
   const maxRam = ns.getServerMaxRam(hostname);
   if (maxRam < requiredRam) {
@@ -340,7 +376,7 @@ async function deployWorm(
       hostname,
       `zu wenig Gesamtspeicher (${maxRam} GB verfügbar, ${requiredRam} GB benötigt).`,
     );
-    return false;
+    return { details, started: false };
   }
 
   const freeRam = ns.getServerMaxRam(hostname) - ns.getServerUsedRam(hostname);
@@ -350,7 +386,7 @@ async function deployWorm(
       hostname,
       `zu wenig freier Speicher (${freeRam} GB frei, ${requiredRam} GB benötigt).`,
     );
-    return false;
+    return { details, started: false };
   }
 
   const pid = ns.exec(scriptName, hostname, 1);
@@ -362,14 +398,14 @@ async function deployWorm(
         tags: ["darknet", "worm"],
       },
     );
-    return true;
+    return { details, started: true };
   }
   warnDeploymentBlocked(
     hostLogger,
     hostname,
     "ns.exec konnte den Crawler nicht starten (PID 0).",
   );
-  return false;
+  return { details, started: false };
 }
 
 async function startLabyrinthWorker(
@@ -609,18 +645,60 @@ export async function main(ns: NS): Promise<void> {
     undefined,
     "WARN",
   );
+  const requiredFiles = [
+    scriptName,
+    PATHS.services.daemons.crawler,
+    PATHS.domain.tasks.dnetCrawlerPolicy,
+    PATHS.domain.tasks.dnetSolver,
+    PATHS.domain.tasks.dnetSolverWorker,
+    PATHS.domain.tasks.dnetSolverWorkerPolicy,
+    ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
+    PATHS.domain.tasks.dnetLabyrinth,
+    PATHS.domain.tasks.dnetLabyrinthPolicy,
+    PATHS.domain.tasks.loot,
+    PATHS.domain.tasks.phish,
+
+    // Utilities & Logging
+    PATHS.domain.hacking.provision,
+    PATHS.infrastructure.logging.loggerClient,
+    PATHS.infrastructure.logging.loggerClientPolicy,
+    PATHS.shared.constants.logger,
+    PATHS.shared.types.logger,
+
+    // Runtime & Constants
+    PATHS.shared.constants.darknet,
+    PATHS.shared.constants.payloads,
+    PATHS.shared.constants.colors,
+    PATHS.infrastructure.runtime.paths,
+    PATHS.infrastructure.runtime.system,
+    PATHS.infrastructure.runtime.dnetState,
+    PATHS.infrastructure.runtime.dnetMutationState,
+    PATHS.domain.tasks.dnetStasisLink,
+    PATHS.domain.strategy.dnetStasisPolicy,
+
+    // Alle Solver-Dateien einzeln entpacken!
+    ...Object.values(PATHS.domain.solvers),
+  ];
   let lastKnownConnections: string[] = [];
   let lastHeartbeat = 0;
   let lastStasisCheckAt = 0;
   let lastStasisMutationEpoch = -1;
   let lastSlowCycleWarningAt = 0;
+  let lastObservedMutationEpoch = -1;
+  let idleCycles = 0;
   const HEARTBEAT_INTERVAL_MS = 60_000;
 
   while (true) {
     const cycleStart = performance.now();
     let nearbyCount = 0;
     let deploymentChecks = 0;
+    let crawlerStarts = 0;
     let solverStarts = 0;
+    let topologyChanged = false;
+    let mutationChanged = false;
+    let stasisActionStarted = false;
+    let phishingStarted = false;
+    let cycleFailed = false;
     try {
       const now = Date.now();
 
@@ -645,9 +723,17 @@ export async function main(ns: NS): Promise<void> {
 
       const nearbyServers: string[] = ns.dnet.probe() || [];
       nearbyCount = nearbyServers.length;
-      lastKnownConnections = nearbyServers;
+      const sortedConnections = [...nearbyServers].sort();
+      topologyChanged =
+        sortedConnections.length !== lastKnownConnections.length ||
+        sortedConnections.some(
+          (hostname, index) => hostname !== lastKnownConnections[index],
+        );
+      lastKnownConnections = sortedConnections;
       const stasisLinkedHosts = new Set(ns.dnet.getStasisLinkedServers());
       const mutationEpoch = loadDnetMutationEpoch(ns);
+      mutationChanged = mutationEpoch !== lastObservedMutationEpoch;
+      lastObservedMutationEpoch = mutationEpoch;
       const shouldCheckStasis =
         now - lastStasisCheckAt >= STASIS_CHECK_INTERVAL_MS ||
         mutationEpoch !== lastStasisMutationEpoch;
@@ -680,59 +766,27 @@ export async function main(ns: NS): Promise<void> {
         if (hostname === "home" || !ns.serverExists(hostname)) continue;
         deploymentChecks++;
 
-        // Liste aller Abhängigkeiten & Task-Skripte
-        const REQUIRED_FILES = [
-          scriptName,
-          PATHS.services.daemons.crawler,
-          PATHS.domain.tasks.dnetSolver,
-          PATHS.domain.tasks.dnetSolverWorker,
-          PATHS.domain.tasks.dnetSolverWorkerPolicy,
-          ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
-          PATHS.domain.tasks.dnetLabyrinth,
-          PATHS.domain.tasks.dnetLabyrinthPolicy,
-          PATHS.domain.tasks.loot,
-          PATHS.domain.tasks.phish,
-
-          // Utilities & Logging
-          PATHS.domain.hacking.provision,
-          PATHS.infrastructure.logging.loggerClient,
-          PATHS.infrastructure.logging.loggerClientPolicy,
-          PATHS.shared.constants.logger,
-          PATHS.shared.types.logger,
-
-          // Runtime & Constants
-          PATHS.shared.constants.darknet,
-          PATHS.shared.constants.payloads,
-          PATHS.shared.constants.colors,
-          PATHS.infrastructure.runtime.paths,
-          PATHS.infrastructure.runtime.system,
-          PATHS.infrastructure.runtime.dnetState,
-          PATHS.infrastructure.runtime.dnetMutationState,
-          PATHS.domain.tasks.dnetStasisLink,
-          PATHS.domain.strategy.dnetStasisPolicy,
-
-          // Alle Solver-Dateien einzeln entpacken!
-          ...Object.values(PATHS.domain.solvers),
-        ];
-
-        await deployWorm(
+        const deployment = await deployWorm(
           ns,
           hostname,
           scriptName,
           masterDb,
           logger,
-          REQUIRED_FILES,
+          requiredFiles,
           mutationEpoch,
         );
+        if (deployment.started) crawlerStarts++;
 
-        let details: ReturnType<NS["dnet"]["getServerDetails"]> | null = null;
-        try {
-          details = ns.dnet.getServerDetails(hostname);
-        } catch (error) {
-          logger.forTarget(hostname).warn(
-            `Serverdetails konnten nicht geladen werden: ${String(error)}`,
-          );
-          continue;
+        let details = deployment.details;
+        if (!details) {
+          try {
+            details = ns.dnet.getServerDetails(hostname);
+          } catch (error) {
+            logger.forTarget(hostname).warn(
+              `Serverdetails konnten nicht geladen werden: ${String(error)}`,
+            );
+            continue;
+          }
         }
 
         if (details) {
@@ -838,7 +892,10 @@ export async function main(ns: NS): Promise<void> {
           ns.dnet.getStasisLinkedServers(),
           ns.dnet.getStasisLinkLimit(),
         );
-        if (stasisAction) startStasisAction(ns, stasisAction, logger);
+        if (stasisAction) {
+          stasisActionStarted = true;
+          startStasisAction(ns, stasisAction, logger);
+        }
         lastStasisCheckAt = now;
         lastStasisMutationEpoch = mutationEpoch;
       }
@@ -862,10 +919,13 @@ export async function main(ns: NS): Promise<void> {
           lastLootTime = now;
           if (ns.exec(phishScript, currentHost, 1) === 0) {
             logger.warn(`Phishing-Worker konnte auf ${currentHost} nicht gestartet werden.`);
+          } else {
+            phishingStarted = true;
           }
         }
       }
     } catch (err: unknown) {
+      cycleFailed = true;
       logger.error(
         `🚨 Fehler im Crawler-Loop auf ${currentHost}: ${String(err)}`,
       );
@@ -873,6 +933,16 @@ export async function main(ns: NS): Promise<void> {
 
     const cycleDurationMs = performance.now() - cycleStart;
     const warningNow = Date.now();
+    const madeProgress =
+      topologyChanged ||
+      mutationChanged ||
+      crawlerStarts > 0 ||
+      solverStarts > 0 ||
+      stasisActionStarted ||
+      phishingStarted;
+    idleCycles =
+      cycleFailed || madeProgress ? 0 : Math.min(idleCycles + 1, 3);
+    const nextSleepMs = getDnetCrawlerIdleDelayMs(idleCycles);
     if (
       cycleDurationMs >= SLOW_CYCLE_THRESHOLD_MS &&
       warningNow - lastSlowCycleWarningAt >= SLOW_CYCLE_WARN_COOLDOWN_MS
@@ -881,19 +951,22 @@ export async function main(ns: NS): Promise<void> {
       logger.warn(
         `Langsamer Darknet-Zyklus auf ${currentHost}: ${cycleDurationMs.toFixed(1)}ms; ` +
           `${nearbyCount} Nachbarn, ${deploymentChecks} Deployment-Prüfungen, ` +
-          `${solverStarts} Solver gestartet.`,
+          `${crawlerStarts} Crawler, ${solverStarts} Solver gestartet; ` +
+          `nächster Lauf in ${nextSleepMs}ms.`,
         undefined,
         {
           context: {
             durationMs: Math.round(cycleDurationMs),
             nearbyCount,
             deploymentChecks,
+            crawlerStarts,
             solverStarts,
+            nextSleepMs,
           },
         },
       );
     }
 
-    await ns.sleep(4000);
+    await ns.sleep(nextSleepMs);
   }
 }

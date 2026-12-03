@@ -10,6 +10,7 @@ export const PAYLOADS = {
   darknet: [
     // Daemons & Tasks
     PATHS.services.daemons.crawler,
+    PATHS.domain.tasks.dnetCrawlerPolicy,
     PATHS.domain.tasks.dnetSolver,
     PATHS.domain.tasks.loot,
     PATHS.domain.tasks.phish,
