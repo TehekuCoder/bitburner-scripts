@@ -196,6 +196,7 @@ export const PATHS = {
       workerExecutor: "infrastructure/runtime/worker-executor.js",
       dnetState: "infrastructure/runtime/dnet-state.js",
       dnetMutationState: "infrastructure/runtime/dnet-mutation-state.js",
+      dnetPerformance: "infrastructure/runtime/dnet-performance.js",
       paths: "infrastructure/runtime/paths.js",
       system: "infrastructure/runtime/system.js",
     },

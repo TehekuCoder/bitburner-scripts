@@ -1,6 +1,8 @@
 import { NS } from "@ns";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   const action = String(ns.args[0] ?? "");
   if (action !== "link" && action !== "unlink") {
     throw new Error(`Ungültige Stasis-Aktion: ${action}`);

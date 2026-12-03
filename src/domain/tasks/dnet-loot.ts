@@ -3,8 +3,10 @@ import { DNET_MASTER_PORT } from "/shared/constants/darknet.js";
 import { DnetMasterMessage } from "/shared/types/network.js";
 import { LoggerClient as Logger } from "/infrastructure/logging/logger-client.js";
 import { recordDnetPassword } from "/infrastructure/runtime/dnet-state.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
   const currentHost = ns.getHostname();
   if (currentHost === "home") return;

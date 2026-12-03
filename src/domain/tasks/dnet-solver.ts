@@ -24,10 +24,12 @@ import {
 } from "/infrastructure/runtime/dnet-state.js";
 import { getNumericPasswordFallbackRange } from "../solvers/numeric-password-fallback-policy.js";
 import { isValidDnetCachedPassword } from "../solvers/dnet-cached-password-policy.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 const NUMERIC_FALLBACK_MAX_ATTEMPTS = 10_000;
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
 
   if (ns.args.length < 1) return;
@@ -81,6 +83,7 @@ export async function main(ns: NS): Promise<void> {
   const cachedPasswordIsValid =
     typeof cachedPw === "string" &&
     isValidDnetCachedPassword(cachedPw, details);
+  const isZeroLogon = normalizedModelId === "zerologon";
   if (
     !isPhp54 &&
     !isFactoriOs &&
@@ -112,14 +115,19 @@ export async function main(ns: NS): Promise<void> {
 
   // 3. Fallback: Loot-Dateien; optionally scan a small, complete numeric range.
   let numericFallbackReason = `kein Zahlen-Fallback für Format ${details.passwordFormat}`;
-  if (password === null && (isPhp54 || isFactoriOs || isMathML || isEuroZone)) {
+  if (
+    password === null &&
+    (isPhp54 || isFactoriOs || isMathML || isEuroZone || isZeroLogon)
+  ) {
     const modelName = isPhp54
       ? "PHP 5.4"
       : isFactoriOs
         ? "Factori-Os"
         : isMathML
           ? "MathML"
-          : "EuroZone";
+          : isEuroZone
+            ? "EuroZone"
+            : "ZeroLogon";
     logger.error(
       `${modelName}: Der modellspezifische Suchlauf war erfolglos; generische Fallbacks sind deaktiviert.`,
     );

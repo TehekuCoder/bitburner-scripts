@@ -26,6 +26,7 @@ import {
   shouldRunSingularityDispatcher,
   shouldRunSleeveManager,
   shouldReserveStockEvaluatorRam,
+  DARKNET_ONLY_MODE_KEY,
 } from "./orchestrator-policy.js";
 
 interface DaemonConfig {
@@ -60,6 +61,7 @@ export async function main(ns: NS): Promise<void> {
       path: PATHS.services.managers.bn8Grafting,
       enabledInBn8MinimalMode: true,
       condition: (ns) => {
+        if (isModuleDisabled(loadState(ns), DARKNET_ONLY_MODE_KEY)) return false;
         const resetInfo = ns.getResetInfo();
         const hasRedPillOwned =
           hasSingularity(ns) &&
@@ -180,9 +182,8 @@ export async function main(ns: NS): Promise<void> {
       requiredFiles: [
         PATHS.infrastructure.runtime.dnetState,
         PATHS.infrastructure.runtime.dnetMutationState,
+        PATHS.infrastructure.runtime.dnetPerformance,
         PATHS.domain.tasks.dnetCrawlerPolicy,
-        PATHS.domain.strategy.dnetStasisPolicy,
-        PATHS.domain.tasks.dnetStasisLink,
       ],
       condition: (ns) => {
         const state = loadState(ns);
@@ -196,6 +197,7 @@ export async function main(ns: NS): Promise<void> {
       requiredFiles: [
         PATHS.infrastructure.runtime.dnetState,
         PATHS.infrastructure.runtime.dnetMutationState,
+        PATHS.infrastructure.runtime.dnetPerformance,
       ],
       condition: (ns) => {
         const state = loadState(ns);

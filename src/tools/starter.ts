@@ -3,6 +3,7 @@ import { getAllServers } from "/infrastructure/network/network";
 import { PATHS } from "/infrastructure/runtime/paths";
 import { patchStrategyState } from "/infrastructure/state/state";
 import { BotStrategy } from "/shared/types/strategy";
+import { DARKNET_ONLY_DISABLED_MODULES } from "/app/orchestration/orchestrator-policy.js";
 
 // Definition aller CLI-Flags für Parsing und Terminal-Autocomplete
 const FLAG_SCHEMA: [string, string | boolean | number | string[]][] = [
@@ -11,6 +12,7 @@ const FLAG_SCHEMA: [string, string | boolean | number | string[]][] = [
   ["no-boot", false],
   ["no-kernel", false],
   ["manual", false],
+  ["darknet-only", false],
   ["strategy", ""],
   ["disable-gang", false],
   ["disable-sleeve", false],
@@ -45,6 +47,9 @@ function printHelp(ns: NS): void {
   ns.print("STRATEGIE & MODUS:");
   ns.print("  --manual            Aktiviert den manuellen Steuerungsmodus");
   ns.print(
+    "  --darknet-only      Startet Kernel, Performance, Logger und Darknet; deaktiviert andere Module",
+  );
+  ns.print(
     "  --strategy <MODE>   Setzt Start-Strategie (MONEY, REP, KARMA, etc.)",
   );
   ns.print("");
@@ -76,29 +81,44 @@ export async function main(ns: NS): Promise<void> {
     return;
   }
 
+  if (flags["darknet-only"] && flags["disable-darknet"]) {
+    ns.print("[FEHLER] --darknet-only und --disable-darknet widersprechen sich.");
+    return;
+  }
+
   ns.print("====================================");
   ns.print("    BitOS v3.0 - BOOT SEQUENCE      ");
   ns.print("====================================");
   await ns.sleep(200);
 
   // --- 0. STATE & CONFIGURATION SETUP ---
-  const disabledModules: string[] = [];
-  if (flags["disable-gang"]) disabledModules.push("gang");
-  if (flags["disable-sleeve"]) disabledModules.push("sleeve");
-  if (flags["disable-corp"]) disabledModules.push("corporation");
-  if (flags["disable-bladeburner"]) disabledModules.push("bladeburner");
-  if (flags["disable-hacknet"]) disabledModules.push("hacknet");
-  if (flags["disable-stock"]) disabledModules.push("stock");
-  if (flags["disable-batcher"]) disabledModules.push("batcher");
-  if (flags["disable-darknet"]) disabledModules.push("darknet");
-  if (flags["disable-ipvgo"]) disabledModules.push("ipvgo");
-  if (flags["disable-stanek"]) disabledModules.push("stanek");
+  const disabledModules = new Set<string>(
+    flags["darknet-only"] ? DARKNET_ONLY_DISABLED_MODULES : [],
+  );
+  if (flags["disable-gang"]) disabledModules.add("gang");
+  if (flags["disable-sleeve"]) disabledModules.add("sleeve");
+  if (flags["disable-corp"]) disabledModules.add("corporation");
+  if (flags["disable-bladeburner"]) disabledModules.add("bladeburner");
+  if (flags["disable-hacknet"]) disabledModules.add("hacknet");
+  if (flags["disable-stock"]) disabledModules.add("stock");
+  if (flags["disable-batcher"]) disabledModules.add("batcher");
+  if (flags["disable-darknet"]) disabledModules.add("darknet");
+  if (flags["disable-ipvgo"]) disabledModules.add("ipvgo");
+  if (flags["disable-stanek"]) disabledModules.add("stanek");
 
   const strategyPatch: Record<string, any> = {};
 
-  if (disabledModules.length > 0) {
-    strategyPatch.disabledModules = disabledModules;
-    ns.print(`[CONFIG] Deaktivierte Module: ${disabledModules.join(", ")}`);
+  if (disabledModules.size > 0) {
+    const disabledModuleList = [...disabledModules];
+    strategyPatch.disabledModules = disabledModuleList;
+    ns.print(
+      `[CONFIG] Deaktivierte Module: ${disabledModuleList.filter((module) => module !== "darknet-only").join(", ")}`,
+    );
+  }
+  if (flags["darknet-only"]) {
+    ns.print(
+      "[CONFIG] Darknet-only: Kernel, Performance-Monitor, Logger und Darknet bleiben aktiv.",
+    );
   }
 
   if (flags.manual) {

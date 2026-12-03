@@ -1,6 +1,8 @@
 import { NS } from "@ns";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   const currentHost = ns.getHostname();
   
   ns.tprint(`🏴‍☠️ [Darknet Loot] Starte Looting-Prozedur auf ${currentHost}...`);

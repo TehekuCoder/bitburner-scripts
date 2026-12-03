@@ -1,6 +1,7 @@
 import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState, ServerAuthDetails } from "/shared/types/network.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 type ModelSolver = (
   ns: NS,
@@ -20,6 +21,7 @@ export async function runDnetModelSolverWorker(
   solver: ModelSolver,
   solverKey: string,
 ): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
   if (ns.args.length < 3) return;
 

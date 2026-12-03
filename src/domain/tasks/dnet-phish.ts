@@ -1,7 +1,9 @@
 import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
   const currentHost = ns.getHostname();
   const logger = new LoggerClient(ns, `PHISH-${currentHost}`);

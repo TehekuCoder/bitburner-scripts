@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DARKNET_ONLY_DISABLED_MODULES,
+  DARKNET_ONLY_MODE_KEY,
   isManualMode,
   isModuleDisabled,
   shouldRunDaemonInBitNode,
@@ -10,6 +12,16 @@ import {
   shouldRunSingularityDispatcher,
   shouldRunSleeveManager,
 } from "../src/app/orchestration/orchestrator-policy.ts";
+
+test("darknet-only disables gameplay daemons without disabling Darknet", () => {
+  const state = { disabledModules: DARKNET_ONLY_DISABLED_MODULES };
+
+  assert.equal(isModuleDisabled(state, ["cct", "solver"]), true);
+  assert.equal(isModuleDisabled(state, ["batcher", "hacking"]), true);
+  assert.equal(isModuleDisabled(state, ["finance", "stock"]), true);
+  assert.equal(isModuleDisabled(state, ["dnet", "darknet", "stock"]), false);
+  assert.equal(isModuleDisabled(state, DARKNET_ONLY_MODE_KEY), true);
+});
 
 test("module disable policy supports aliases and ignores malformed state", () => {
   assert.equal(

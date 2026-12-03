@@ -36,8 +36,14 @@ const SKIPPED_MODELS = new Set([
   "ratemypixauth",
 ]);
 
+const AUTO_SOLVER_MODELS = new Set(["zerologon"]);
+
 function normalizeModelId(modelId: string): string {
   return modelId.toLowerCase().replace(/[^a-z0-9]/g, "").trim();
+}
+
+export function isDnetAutoSolverAllowed(modelId: string): boolean {
+  return AUTO_SOLVER_MODELS.has(normalizeModelId(modelId));
 }
 
 export function isDnetModelSolverSkipped(modelId: string): boolean {

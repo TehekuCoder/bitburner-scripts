@@ -21,7 +21,6 @@ const hostObservation = {
   observedAt: 1000,
   observedMutationEpoch: 0,
   lastSuccessfulLoginAt: 0,
-  isStasisLinked: false,
 };
 
 test("host observation polling timestamps do not count as state changes", () => {
@@ -64,7 +63,6 @@ test("darknet state parser accepts mutation epochs", () => {
         observedAt: 6000,
         observedMutationEpoch: 7,
         lastSuccessfulLoginAt: 5000,
-        isStasisLinked: true,
       },
     },
   }));
@@ -73,7 +71,6 @@ test("darknet state parser accepts mutation epochs", () => {
   assert.equal(state.lastMutationAt, 5678);
   assert.equal(state.cooldowns.hostA, 1234);
   assert.equal(state.passwords.hostA, "secret");
-  assert.equal(state.hosts.hostA.isStasisLinked, true);
 });
 
 test("darknet state parser rejects malformed and legacy snapshots safely", () => {

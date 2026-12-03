@@ -26,9 +26,7 @@ export function hasDnetHostObservationChanged(
     previous.blockedRam !== next.blockedRam ||
     previous.isConnectedToCurrentServer !== next.isConnectedToCurrentServer ||
     previous.observedMutationEpoch !== next.observedMutationEpoch ||
-    previous.lastSuccessfulLoginAt !== next.lastSuccessfulLoginAt ||
-    previous.isStasisLinked !== next.isStasisLinked ||
-    previous.stasisEligible !== next.stasisEligible
+    previous.lastSuccessfulLoginAt !== next.lastSuccessfulLoginAt
   );
 }
 

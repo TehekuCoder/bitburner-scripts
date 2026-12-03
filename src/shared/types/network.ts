@@ -33,8 +33,6 @@ export interface DnetHostObservation {
   observedAt: number;
   observedMutationEpoch: number;
   lastSuccessfulLoginAt: number;
-  isStasisLinked: boolean;
-  stasisEligible?: boolean;
 }
 
 export interface DnetAuthAttemptState {

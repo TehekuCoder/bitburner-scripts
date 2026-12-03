@@ -2,9 +2,15 @@ import { NS } from "@ns";
 import {
   DNET_MASTER_PORT,
   DNET_COOLDOWN_STATE_PORT,
+  DNET_PERFORMANCE_LOG_FILE,
+  DNET_PERFORMANCE_BACKUP_FILE,
 } from "/shared/constants/darknet.js";
 import type { DnetMasterMessage } from "/shared/types/network.js";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
+import {
+  DNET_PERFORMANCE_PORT,
+  instrumentDnetApi,
+} from "/infrastructure/runtime/dnet-performance.js";
 import {
   loadDnetCooldowns,
   loadDnetPasswords,
@@ -80,10 +86,15 @@ async function savePasswordDatabase(
 }
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
 
   const jsonDbFile = "/dnet-master-db.json";
   const textDbFile = "/passwords.txt";
+  const maxPerformanceLogSize = 250_000;
+  let performanceLogSize = ns.fileExists(DNET_PERFORMANCE_LOG_FILE, "home")
+    ? ns.read(DNET_PERFORMANCE_LOG_FILE).length
+    : 0;
   const logger = new LoggerClient(ns, "DNET-MASTER");
   logger.info(
     `🖥️ Darknet-Master gestartet. Synchronisiere Meldungen über Port ${DNET_MASTER_PORT}...`,
@@ -100,6 +111,9 @@ export async function main(ns: NS): Promise<void> {
   let statePromise = ns.port
     .nextWrite(DNET_COOLDOWN_STATE_PORT)
     .then(() => "state" as const);
+  let performancePromise = ns.port
+    .nextWrite(DNET_PERFORMANCE_PORT)
+    .then(() => "performance" as const);
 
   while (true) {
     const handle = ns.port.getHandle(DNET_MASTER_PORT);
@@ -153,6 +167,7 @@ export async function main(ns: NS): Promise<void> {
       mutationPromise,
       messagePromise,
       statePromise,
+      performancePromise,
     ]);
 
     if (event === "mutation") {
@@ -164,10 +179,45 @@ export async function main(ns: NS): Promise<void> {
       messagePromise = ns.port
         .nextWrite(DNET_MASTER_PORT)
         .then(() => "message" as const);
-    } else {
+    } else if (event === "state") {
       statePromise = ns.port
         .nextWrite(DNET_COOLDOWN_STATE_PORT)
         .then(() => "state" as const);
+    } else {
+      const performanceHandle = ns.port.getHandle(DNET_PERFORMANCE_PORT);
+      while (!performanceHandle.isEmpty()) {
+        const rawData = performanceHandle.read();
+        if (typeof rawData !== "string") {
+          logger.warn("Ungültige DNet-Performance-Meldung verworfen.");
+          continue;
+        }
+
+        try {
+          JSON.parse(rawData);
+        } catch (error) {
+          logger.warn(`Ungültige DNet-Performance-Meldung verworfen: ${String(error)}`);
+          continue;
+        }
+
+        const chunk = `${rawData}\n`;
+        if (performanceLogSize + chunk.length > maxPerformanceLogSize) {
+          if (ns.fileExists(DNET_PERFORMANCE_LOG_FILE, "home")) {
+            await ns.write(
+              DNET_PERFORMANCE_BACKUP_FILE,
+              ns.read(DNET_PERFORMANCE_LOG_FILE),
+              "w",
+            );
+          }
+          await ns.write(DNET_PERFORMANCE_LOG_FILE, "", "w");
+          performanceLogSize = 0;
+        }
+        await ns.write(DNET_PERFORMANCE_LOG_FILE, chunk, "a");
+        performanceLogSize += chunk.length;
+      }
+
+      performancePromise = ns.port
+        .nextWrite(DNET_PERFORMANCE_PORT)
+        .then(() => "performance" as const);
     }
   }
 }

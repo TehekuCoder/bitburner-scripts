@@ -15,6 +15,7 @@ import {
 } from "/shared/constants/game-defaults";
 import { getExactBitNode } from "/lib/utils";
 import { canRunHackingWorkersOnHome } from "/domain/evaluators/strategy/hacking-policy.js";
+import { DARKNET_ONLY_MODE_KEY } from "./orchestrator-policy.js";
 
 export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
@@ -75,7 +76,10 @@ export async function main(ns: NS): Promise<void> {
       now - lastNetworkScan > (REFRESH_INTERVALS?.NETWORK_SCAN ?? 10_000) ||
       !currentState?.allServers?.length
     ) {
-      await breakAndInfectNetwork(ns);
+      const darknetOnly = currentState?.disabledModules?.includes(
+        DARKNET_ONLY_MODE_KEY,
+      );
+      if (!darknetOnly) await breakAndInfectNetwork(ns);
       const allServers = getAllServers(ns);
       await patchState(ns, { allServers });
       lastNetworkScan = now;
@@ -152,7 +156,14 @@ export async function main(ns: NS): Promise<void> {
     }
 
     const targetNode = "w0r1d_d43m0n";
-    if (ns.serverExists(targetNode) && ns.hasRootAccess(targetNode)) {
+    const darknetOnly = currentState?.disabledModules?.includes(
+      DARKNET_ONLY_MODE_KEY,
+    );
+    if (
+      !darknetOnly &&
+      ns.serverExists(targetNode) &&
+      ns.hasRootAccess(targetNode)
+    ) {
       const reqSkill = ns.getServerRequiredHackingLevel(targetNode);
       if (
         ns.getHackingLevel() >= reqSkill &&

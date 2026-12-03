@@ -1,5 +1,6 @@
 import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 
 const MAP_FILE = "/data/darknet-map.json";
@@ -43,6 +44,7 @@ function saveMap(ns: NS, map: NetworkMap): void {
 }
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   const scriptName = ns.getScriptName();
   const currentHost = ns.getHostname();
   ns.disableLog("ALL");

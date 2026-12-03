@@ -1,6 +1,7 @@
 import { NS } from "@ns";
 import { recordDnetSuccessfulLogin } from "/infrastructure/runtime/dnet-state.js";
 import { DNET_MASTER_PORT } from "/shared/constants/darknet.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 import type { DnetMasterMessage } from "/shared/types/network.js";
 import {
   getLabyrinthLocationKey,
@@ -29,6 +30,7 @@ interface LabyrinthState {
 const MAX_MOVES = 10_000;
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
   const hostname = String(ns.args[0] ?? "");
   if (!hostname) {

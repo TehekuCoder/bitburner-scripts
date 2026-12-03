@@ -5,6 +5,7 @@ import { ANSI_COLORS } from "/shared/constants/colors";
 import { getAllServers } from "/infrastructure/network/network.js";
 import { DNET_COOLDOWN_STATE_PORT } from "/shared/constants/darknet.js";
 import { parseDnetStateSnapshot } from "/infrastructure/runtime/dnet-mutation-state.js";
+import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
 
 const COLOR = ANSI_COLORS;
 const PERFORMANCE_LOG_FILE = "/logs/bitos_performance.txt";
@@ -28,6 +29,7 @@ interface ProcessSnapshot {
 }
 
 export async function main(ns: NS): Promise<void> {
+  ns = instrumentDnetApi(ns);
   ns.disableLog("ALL");
   ns.ui.openTail(); // Öffnet das dedizierte UI-Fenster
   ns.ui.resizeTail(504, 271);

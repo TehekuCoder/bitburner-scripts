@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getDnetModelSolverWorkerPath,
   getDnetModelSolverWorkerPaths,
+  isDnetAutoSolverAllowed,
   isDnetModelSolverSkipped,
 } from "../src/domain/tasks/dnet-solver-worker-policy.ts";
 
@@ -48,6 +49,13 @@ test("DNet solver skip policy skips only the selected expensive models", () => {
   }
   assert.equal(isDnetModelSolverSkipped("AccountManager_4.2"), false);
   assert.equal(isDnetModelSolverSkipped("MathML"), false);
+});
+
+test("automatic DNet solver activation is restricted to ZeroLogon", () => {
+  assert.equal(isDnetAutoSolverAllowed("ZeroLogon"), true);
+  assert.equal(isDnetAutoSolverAllowed("ZERO-LOGON"), true);
+  assert.equal(isDnetAutoSolverAllowed("Anagram"), false);
+  assert.equal(isDnetAutoSolverAllowed("ZeroLogonPlus"), false);
 });
 
 test("DNet worker paths contain one entrypoint per distinct solver", () => {

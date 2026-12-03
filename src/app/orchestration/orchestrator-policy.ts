@@ -4,6 +4,26 @@ export interface OrchestratorPolicyState {
   strategy?: unknown;
 }
 
+export const DARKNET_ONLY_MODE_KEY = "darknet-only";
+export const DARKNET_ONLY_DISABLED_MODULES = [
+  DARKNET_ONLY_MODE_KEY,
+  "cct",
+  "backdoor",
+  "finance",
+  "hacknet",
+  "ipvgo",
+  "dispatcher",
+  "ui",
+  "gang",
+  "sleeve",
+  "corporation",
+  "bladeburner",
+  "stanek",
+  "batcher",
+  "hacking",
+  "share",
+] as const;
+
 export function shouldRunDaemonInBitNode(
   currentNode: number,
   enabledInBn8MinimalMode: boolean,
