@@ -23,6 +23,9 @@ import { solveRateMyPix } from "./solveRateMyPix";
 import { solveMathML } from "./solveMathML";
 import { solveEuroZone } from "./solveEuroZone";
 import { solveBigMood } from "./solveBigMood";
+import { solvePrimeTime2 } from "./solvePrimeTime2";
+import { solveOrdoXenos } from "./solveOrdoXenos";
+import { solveBinaryPassword } from "./solveBinaryPassword";
 
 
 type SolverFunction = (
@@ -56,6 +59,9 @@ const SOLVER_REGISTRY: Record<string, SolverFunction> = {
   mathml: solveMathML,
   eurozone: solveEuroZone,
   bigmood: solveBigMood,
+  primetime2: solvePrimeTime2,
+  ordoxenos: solveOrdoXenos,
+  "110100100": solveBinaryPassword,
 };
 
 function normalizeType(type?: string): string {

@@ -1,6 +1,7 @@
 const WORKER_DIRECTORY = "domain/tasks/dnet-solver-workers";
 
 const MODEL_WORKERS: Record<string, string> = {
+  accountmanager: "accountsmanager",
   accountsmanager: "accountsmanager",
   anagram: "anagram",
   octantvoxel: "octantvoxel",
@@ -23,10 +24,24 @@ const MODEL_WORKERS: Record<string, string> = {
   mathml: "mathml",
   eurozone: "eurozone",
   bigmood: "bigmood",
+  primetime2: "primetime2",
+  ordoxenos: "ordoxenos",
+  "110100100": "binary110100100",
 };
+
+const SKIPPED_MODELS = new Set([
+  "nil",
+  "deepgreen",
+  "kingofthehill",
+  "ratemypixauth",
+]);
 
 function normalizeModelId(modelId: string): string {
   return modelId.toLowerCase().replace(/[^a-z0-9]/g, "").trim();
+}
+
+export function isDnetModelSolverSkipped(modelId: string): boolean {
+  return SKIPPED_MODELS.has(normalizeModelId(modelId));
 }
 
 export function getDnetModelSolverWorkerPath(modelId: string): string | null {

@@ -24,9 +24,28 @@ test("AccountsManager intersects the advertised interval with password length", 
   );
 });
 
+test("AccountsManager decodes Roman numeral ranges", () => {
+  assert.deepEqual(
+    getAccountsManagerRange(
+      "The password is a number between C and MMM",
+      "",
+      4,
+    ),
+    { minimum: 1000, maximum: 3000 },
+  );
+});
+
 test("AccountsManager reads direct Higher/Lower response data", () => {
   assert.equal(parseAccountsManagerFeedback("", "Higher", [], "50"), "higher");
   assert.equal(parseAccountsManagerFeedback("", "Lower", [], "50"), "lower");
+  assert.equal(
+    parseAccountsManagerFeedback("", "PARUM BREVIS", [], "50"),
+    "higher",
+  );
+  assert.equal(
+    parseAccountsManagerFeedback("", "ALTUS NIMIS", [], "50"),
+    "lower",
+  );
 });
 
 test("AccountsManager only accepts matching Heartbleed attempt feedback", () => {

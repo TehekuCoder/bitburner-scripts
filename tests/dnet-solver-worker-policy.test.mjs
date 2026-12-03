@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getDnetModelSolverWorkerPath,
   getDnetModelSolverWorkerPaths,
+  isDnetModelSolverSkipped,
 } from "../src/domain/tasks/dnet-solver-worker-policy.ts";
 
 test("DNet worker policy maps model IDs to isolated solver entrypoints", () => {
@@ -18,14 +19,39 @@ test("DNet worker policy maps model IDs to isolated solver entrypoints", () => {
     getDnetModelSolverWorkerPath("CloudBlareTM"),
     "domain/tasks/dnet-solver-workers/cloudblare.js",
   );
+  assert.equal(
+    getDnetModelSolverWorkerPath("AccountManager_4.2"),
+    "domain/tasks/dnet-solver-workers/accountsmanager.js",
+  );
+  assert.equal(
+    getDnetModelSolverWorkerPath("OrdoXenos"),
+    "domain/tasks/dnet-solver-workers/ordoxenos.js",
+  );
+  assert.equal(
+    getDnetModelSolverWorkerPath("110100100"),
+    "domain/tasks/dnet-solver-workers/binary110100100.js",
+  );
 });
 
 test("DNet worker policy rejects unregistered model IDs", () => {
   assert.equal(getDnetModelSolverWorkerPath("UnknownModel"), null);
 });
 
+test("DNet solver skip policy skips only the selected expensive models", () => {
+  for (const model of [
+    "NIL",
+    "DeepGreen",
+    "KingOfTheHill",
+    "RateMyPix.Auth",
+  ]) {
+    assert.equal(isDnetModelSolverSkipped(model), true);
+  }
+  assert.equal(isDnetModelSolverSkipped("AccountManager_4.2"), false);
+  assert.equal(isDnetModelSolverSkipped("MathML"), false);
+});
+
 test("DNet worker paths contain one entrypoint per distinct solver", () => {
   const paths = getDnetModelSolverWorkerPaths();
-  assert.equal(paths.length, 20);
+  assert.equal(paths.length, 23);
   assert.equal(new Set(paths).size, paths.length);
 });

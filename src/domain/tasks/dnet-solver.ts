@@ -4,7 +4,10 @@ import {
   DnetAuthAttemptState,
   ServerAuthDetails,
 } from "/shared/types/network.js";
-import { getDnetModelSolverWorkerPath } from "./dnet-solver-worker-policy.js";
+import {
+  getDnetModelSolverWorkerPath,
+  isDnetModelSolverSkipped,
+} from "./dnet-solver-worker-policy.js";
 import {
   COOLDOWN_MS,
   COOLDOWN_FILE,
@@ -58,6 +61,12 @@ export async function main(ns: NS): Promise<void> {
   if (details.hasSession) {
     logger.info(
       `ℹ️ Session auf ${host} ist bereits aktiv. Kein neuer Angriff nötig.`,
+    );
+    return;
+  }
+  if (isDnetModelSolverSkipped(details.modelId)) {
+    logger.info(
+      `Solver für Modell ${details.modelId} ist übersprungen; keine Passwortversuche gestartet.`,
     );
     return;
   }

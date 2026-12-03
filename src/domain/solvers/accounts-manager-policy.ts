@@ -13,13 +13,15 @@ export function getAccountsManagerRange(
   if (!Number.isSafeInteger(passwordLength) || passwordLength < 1) return null;
 
   const rangeMatch = `${passwordHint} ${data}`.match(
-    /between\s+(\d+)\s+and\s+(\d+)/i,
+    /between\s+([0-9]+|[IVXLCDM]+|NULLA)\s+and\s+([0-9]+|[IVXLCDM]+|NULLA)/i,
   );
   if (!rangeMatch) return null;
 
-  const hintMinimum = Number(rangeMatch[1]);
-  const hintMaximum = Number(rangeMatch[2]);
+  const hintMinimum = parseNumber(rangeMatch[1]);
+  const hintMaximum = parseNumber(rangeMatch[2]);
   if (
+    hintMinimum === null ||
+    hintMaximum === null ||
     !Number.isSafeInteger(hintMinimum) ||
     !Number.isSafeInteger(hintMaximum) ||
     hintMinimum > hintMaximum
@@ -37,13 +39,48 @@ export function getAccountsManagerRange(
 }
 
 function parseDirection(value: string): AccountsManagerFeedback {
-  if (/\b(?:higher|greater|above)(?=$|\W|passwordAttempted)/i.test(value)) {
+  if (
+    /\b(?:higher|greater|above)(?=$|\W|passwordAttempted)/i.test(value) ||
+    /\bPARUM\s+BREVIS\b/i.test(value)
+  ) {
     return "higher";
   }
-  if (/\b(?:lower|smaller|below)(?=$|\W|passwordAttempted)/i.test(value)) {
+  if (
+    /\b(?:lower|smaller|below)(?=$|\W|passwordAttempted)/i.test(value) ||
+    /\bALTUS\s+NIMIS\b/i.test(value)
+  ) {
     return "lower";
   }
   return null;
+}
+
+function parseNumber(value: string): number | null {
+  if (/^\d+$/.test(value)) {
+    const number = Number(value);
+    return Number.isSafeInteger(number) ? number : null;
+  }
+
+  const roman = value.toUpperCase();
+  if (roman === "NULLA") return 0;
+  if (!/^[IVXLCDM]+$/.test(roman)) return null;
+
+  const values: Record<string, number> = {
+    I: 1,
+    V: 5,
+    X: 10,
+    L: 50,
+    C: 100,
+    D: 500,
+    M: 1000,
+  };
+  let total = 0;
+  let previous = 0;
+  for (let index = roman.length - 1; index >= 0; index--) {
+    const current = values[roman[index]];
+    total += current < previous ? -current : current;
+    previous = current;
+  }
+  return total;
 }
 
 function parseHeartbleedEntry(

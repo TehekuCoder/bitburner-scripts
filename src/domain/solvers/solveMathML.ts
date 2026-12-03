@@ -11,9 +11,9 @@ export async function solveMathML(
   logger?: LoggerClient,
   authAttemptState?: DnetAuthAttemptState,
 ): Promise<string | null> {
-  if (details.passwordFormat !== "ASCII") {
+  if (details.passwordFormat !== "ASCII" && details.passwordFormat !== "numeric") {
     logger?.warn(
-      `MathML erwartet ein ASCII-Passwort, erhielt ${details.passwordFormat}.`,
+      `MathML unterstützt kein Passwortformat ${details.passwordFormat}.`,
     );
     return null;
   }
@@ -21,16 +21,17 @@ export async function solveMathML(
   const password = getMathMLPasswordCandidate(
     details.data,
     details.passwordLength,
+    details.passwordFormat,
   );
   if (password === null) {
     logger?.warn(
-      `MathML-Ausdruck konnte nicht zu einem ASCII-Passwort der Länge ${details.passwordLength} ausgewertet werden.`,
+      `MathML-Ausdruck konnte nicht zu einem Passwort der Länge ${details.passwordLength} im Format ${details.passwordFormat} ausgewertet werden.`,
     );
     return null;
   }
 
   logger?.info(
-    `MathML-Ausdruck ausgewertet; prüfe ein ASCII-Passwort der Länge ${password.length}.`,
+    `MathML-Ausdruck ausgewertet; prüfe ein Passwort der Länge ${password.length}.`,
   );
   const result = await authenticateDnet(
     ns,

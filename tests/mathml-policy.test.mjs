@@ -17,6 +17,13 @@ test("MathML returns the evaluated ASCII password only at the advertised length"
   assert.equal(getMathMLPasswordCandidate("69 - 7 * 48", 3), null);
 });
 
+test("MathML decodes emoji operators and numeric password formats", () => {
+  const expression = "94 ➕ 9 ҳ 92 ҳ 7 ➖ 85";
+  assert.equal(evaluateMathExpression(expression), 5805);
+  assert.equal(getMathMLPasswordCandidate(expression, 4, "numeric"), "5805");
+  assert.equal(getMathMLPasswordCandidate("1 - 2", 2, "numeric"), null);
+});
+
 test("MathML rejects malformed expressions and non-finite results", () => {
   assert.equal(evaluateMathExpression("2 + process.exit()"), null);
   assert.equal(evaluateMathExpression("1 / 0"), null);

@@ -1,8 +1,9 @@
 export function evaluateMathExpression(expression: string): number | null {
   const compact = expression
-    .replace(/[×·]/g, "*")
+    .replace(/[×·ҳ]/g, "*")
     .replace(/[÷]/g, "/")
-    .replace(/[−–]/g, "-")
+    .replace(/[➖−–]/g, "-")
+    .replace(/[➕]/g, "+")
     .replace(/\s+/g, "");
   if (!compact || compact.length > 512) return null;
 
@@ -96,16 +97,24 @@ export function evaluateMathExpression(expression: string): number | null {
 export function getMathMLPasswordCandidate(
   expression: string,
   passwordLength: number,
+  passwordFormat: string = "ASCII",
 ): string | null {
   if (!Number.isSafeInteger(passwordLength) || passwordLength < 1) return null;
+  if (passwordFormat !== "ASCII" && passwordFormat !== "numeric") return null;
 
   const value = evaluateMathExpression(expression);
   if (value === null) return null;
+  if (
+    passwordFormat === "numeric" &&
+    (!Number.isSafeInteger(value) || value < 0)
+  ) return null;
 
   const password = String(value);
   if (
     password.length !== passwordLength ||
-    !/^[\x20-\x7e]+$/.test(password)
+    (passwordFormat === "numeric"
+      ? !/^\d+$/.test(password)
+      : !/^[\x20-\x7e]+$/.test(password))
   ) {
     return null;
   }

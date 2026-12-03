@@ -23,12 +23,19 @@ import { getDnetHintCandidates } from "../../domain/solvers/dnet-hint-policy.js"
 import { getDnetModelPasswordCandidates } from "../../domain/solvers/dnet-model-password-candidates.js";
 import { getMathMLPasswordCandidate } from "../../domain/solvers/mathml-policy.js";
 import { isValidDnetCachedPassword } from "../../domain/solvers/dnet-cached-password-policy.js";
-import { getDnetModelSolverWorkerPath } from "../../domain/tasks/dnet-solver-worker-policy.js";
+import {
+  getDnetModelSolverWorkerPath,
+  isDnetModelSolverSkipped,
+} from "../../domain/tasks/dnet-solver-worker-policy.js";
+import { isMercilessLabyrinthHost } from "../../domain/tasks/dnet-labyrinth-policy.js";
 
 let lastLootTime = 0;
 const SESSION_RECOVERY_RETRY_MS = 30_000;
 const STASIS_CHECK_INTERVAL_MS = 30_000;
+const LABYRINTH_RETRY_MS = 60_000;
 const lastDeploymentWarningAt = new Map<string, number>();
+const lastLabyrinthWorkerStartAt = new Map<string, number>();
+const lastSolverSkipNoticeAt = new Map<string, number>();
 const lastSessionRecoveryAttempt = new Map<
   string,
   { signature: string; attemptedAt: number }
@@ -163,6 +170,7 @@ async function ensureSession(
     const candidate = getMathMLPasswordCandidate(
       details.data,
       details.passwordLength,
+      details.passwordFormat,
     );
     hintedCandidates = candidate === null ? [] : [candidate];
   } else if (isEuroZone) {
@@ -360,6 +368,95 @@ async function deployWorm(
     "ns.exec konnte den Crawler nicht starten (PID 0).",
   );
   return false;
+}
+
+async function startLabyrinthWorker(
+  ns: NS,
+  hostname: string,
+  details: ReturnType<NS["dnet"]["getServerDetails"]>,
+  logger: LoggerClient,
+): Promise<void> {
+  const currentHost = ns.getHostname();
+  if (
+    currentHost === "home" ||
+    details.isOnline === false ||
+    !details.isConnectedToCurrentServer ||
+    details.hasSession
+  ) return;
+
+  const workerPath = PATHS.domain.tasks.dnetLabyrinth;
+  const policyPath = PATHS.domain.tasks.dnetLabyrinthPolicy;
+  if (isScriptRunningOnHost(ns, currentHost, workerPath)) return;
+
+  const now = Date.now();
+  if (
+    now - (lastLabyrinthWorkerStartAt.get(hostname) ?? 0) <
+    LABYRINTH_RETRY_MS
+  ) return;
+  lastLabyrinthWorkerStartAt.set(hostname, now);
+
+  const charisma = ns.getPlayer().skills.charisma;
+  if (charisma < details.requiredCharismaSkill) {
+    warnDeploymentBlocked(
+      logger,
+      hostname,
+      `Labyrinth benötigt Charisma ${details.requiredCharismaSkill}; aktuell ${charisma}.`,
+    );
+    return;
+  }
+
+  try {
+    await syncRequiredFiles(
+      ns,
+      currentHost,
+      [
+        workerPath,
+        policyPath,
+        PATHS.infrastructure.runtime.dnetState,
+        PATHS.infrastructure.runtime.dnetMutationState,
+        PATHS.shared.constants.darknet,
+      ],
+      "home",
+    );
+  } catch (error) {
+    warnDeploymentBlocked(
+      logger,
+      hostname,
+      `Labyrinth-Worker-Abhängigkeiten konnten nicht übertragen werden: ${String(error)}`,
+    );
+    return;
+  }
+
+  const requiredRam = ns.getScriptRam(workerPath, currentHost);
+  const freeRam =
+    ns.getServerMaxRam(currentHost) - ns.getServerUsedRam(currentHost);
+  if (
+    !Number.isFinite(requiredRam) ||
+    requiredRam <= 0 ||
+    freeRam < requiredRam
+  ) {
+    warnDeploymentBlocked(
+      logger,
+      hostname,
+      `Labyrinth-Worker benötigt ${requiredRam} GB; auf ${currentHost} sind ${freeRam.toFixed(2)} GB frei.`,
+    );
+    return;
+  }
+
+  const pid = ns.exec(workerPath, currentHost, 1, hostname);
+  if (pid === 0) {
+    warnDeploymentBlocked(
+      logger,
+      hostname,
+      `Labyrinth-Worker konnte auf ${currentHost} nicht gestartet werden.`,
+    );
+    return;
+  }
+  logger.forTarget(hostname).info(
+    `Labyrinth-Worker gestartet (PID ${pid}) auf ${currentHost}.`,
+    undefined,
+    { tags: ["darknet", "labyrinth"] },
+  );
 }
 
 function saveHostObservation(
@@ -582,6 +679,8 @@ export async function main(ns: NS): Promise<void> {
           PATHS.domain.tasks.dnetSolverWorker,
           PATHS.domain.tasks.dnetSolverWorkerPolicy,
           ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
+          PATHS.domain.tasks.dnetLabyrinth,
+          PATHS.domain.tasks.dnetLabyrinthPolicy,
           PATHS.domain.tasks.loot,
           PATHS.domain.tasks.phish,
 
@@ -638,6 +737,13 @@ export async function main(ns: NS): Promise<void> {
           );
         }
 
+        if (isMercilessLabyrinthHost(hostname)) {
+          if (details) {
+            await startLabyrinthWorker(ns, hostname, details, logger);
+          }
+          continue;
+        }
+
         const cooldownTime = cooldowns.get(hostname) ?? 0;
         const inCooldown = now - cooldownTime < COOLDOWN_MS;
 
@@ -648,6 +754,19 @@ export async function main(ns: NS): Promise<void> {
           !details.hasSession &&
           !inCooldown
         ) {
+          if (isDnetModelSolverSkipped(details.modelId)) {
+            const lastNotice = lastSolverSkipNoticeAt.get(hostname) ?? 0;
+            if (now - lastNotice >= 60_000) {
+              logger.forTarget(hostname).info(
+                `Modell ${details.modelId} wird übersprungen; der Crawler konzentriert sich auf andere erreichbare Knoten.`,
+                undefined,
+                { tags: ["darknet", "solver", "skipped"] },
+              );
+              lastSolverSkipNoticeAt.set(hostname, now);
+            }
+            continue;
+          }
+
           const isAnySolverRunning = isScriptRunningOnHost(
             ns,
             currentHost,
