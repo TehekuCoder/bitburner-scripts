@@ -87,7 +87,9 @@ export async function main(ns: NS): Promise<void> {
     !isMathML &&
     !isEuroZone &&
     cachedPasswordIsValid &&
-    (await tryAuthenticate(ns, host, cachedPw, logger, authAttemptState))
+    (await measureStage(logger, "cached-password-auth", () =>
+      tryAuthenticate(ns, host, cachedPw, logger, authAttemptState),
+    ))
   ) {
     handleSuccess(ns, host, cachedPw, logger);
     return;
@@ -98,12 +100,14 @@ export async function main(ns: NS): Promise<void> {
   );
 
   // 2. Krypto-Solver ausführen
-  let password = await runModelSolverWorker(
-    ns,
-    host,
-    details.modelId || "Unknown",
-    logger,
-    authAttemptState,
+  let password = await measureStage(logger, "model-worker-wait", () =>
+    runModelSolverWorker(
+      ns,
+      host,
+      details.modelId || "Unknown",
+      logger,
+      authAttemptState,
+    ),
   );
 
   // 3. Fallback: Loot-Dateien; optionally scan a small, complete numeric range.
@@ -123,21 +127,25 @@ export async function main(ns: NS): Promise<void> {
     logger.warn(
       `Kein Passwort durch den Modell-Solver für '${details.modelId}' auf ${host}; Wörterbuch-Attacke ist deaktiviert.`,
     );
-    password = await fileLootAttack(
-      ns,
-      host,
-      details,
-      logger,
-      authAttemptState,
+    password = await measureStage(logger, "file-loot-fallback", () =>
+      fileLootAttack(
+        ns,
+        host,
+        details,
+        logger,
+        authAttemptState,
+      ),
     );
     if (password === null) {
       if (details.passwordFormat === "numeric") {
-        const numericResult = await numericPasswordAttack(
-          ns,
-          host,
-          details,
-          logger,
-          authAttemptState,
+        const numericResult = await measureStage(logger, "numeric-fallback", () =>
+          numericPasswordAttack(
+            ns,
+            host,
+            details,
+            logger,
+            authAttemptState,
+          ),
         );
         password = numericResult.password;
         numericFallbackReason = numericResult.reason;
@@ -160,7 +168,9 @@ export async function main(ns: NS): Promise<void> {
   // 4. Passwort verifizieren & Anmelden
   if (password !== null) {
     if (
-      await tryAuthenticate(ns, host, password, logger, authAttemptState)
+      await measureStage(logger, "final-auth", () =>
+        tryAuthenticate(ns, host, password, logger, authAttemptState),
+      )
     ) {
       handleSuccess(ns, host, password, logger);
     } else if (!authAttemptState.inconclusive) {
@@ -174,6 +184,19 @@ export async function main(ns: NS): Promise<void> {
     await setServerCooldown(ns, host, logger);
   } else {
     logger.warn(`Authentifizierung bei ${host} war nicht aussagekräftig; kein Cooldown gesetzt.`);
+  }
+}
+
+async function measureStage<T>(
+  logger: Logger,
+  label: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  logger.time(label);
+  try {
+    return await operation();
+  } finally {
+    logger.timeEnd(label, "INFO");
   }
 }
 
