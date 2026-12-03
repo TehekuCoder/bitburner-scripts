@@ -1,5 +1,5 @@
-const BASE_SLEEP_MS = 4_000;
-const MAX_IDLE_SLEEP_MS = 20_000;
+const BASE_SLEEP_MS = 10_000;
+const MAX_IDLE_SLEEP_MS = 60_000;
 const MAX_IDLE_BACKOFF_LEVEL = 3;
 
 export function getDnetCrawlerIdleDelayMs(idleCycles: number): number {

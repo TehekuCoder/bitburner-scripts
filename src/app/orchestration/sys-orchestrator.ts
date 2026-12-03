@@ -180,6 +180,7 @@ export async function main(ns: NS): Promise<void> {
       requiredFiles: [
         PATHS.infrastructure.runtime.dnetState,
         PATHS.infrastructure.runtime.dnetMutationState,
+        PATHS.domain.tasks.dnetCrawlerPolicy,
         PATHS.domain.strategy.dnetStasisPolicy,
         PATHS.domain.tasks.dnetStasisLink,
       ],
