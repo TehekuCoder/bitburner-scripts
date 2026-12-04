@@ -18,6 +18,13 @@ import {
   advanceDnetMutation,
 } from "/infrastructure/runtime/dnet-state.js";
 
+const MAX_PERFORMANCE_LOG_SIZE = 250_000;
+
+interface MasterMessageChanges {
+  passwordDbChanged: boolean;
+  cooldownsChanged: boolean;
+}
+
 function parseMasterMessage(rawData: unknown): DnetMasterMessage | null {
   if (typeof rawData !== "string") return null;
 
@@ -65,6 +72,59 @@ function parseMasterMessage(rawData: unknown): DnetMasterMessage | null {
   return null;
 }
 
+function applyMasterMessage(
+  message: DnetMasterMessage,
+  passwordDb: Record<string, string>,
+  cooldowns: Map<string, number>,
+  logger: LoggerClient,
+): MasterMessageChanges {
+  if (message.type === "password") {
+    if (passwordDb[message.host] !== message.password) {
+      passwordDb[message.host] = message.password;
+      logger.success(`🔑 Passwort für ${message.host} registriert.`);
+    }
+    return { passwordDbChanged: true, cooldownsChanged: false };
+  }
+
+  const previousTimestamp = cooldowns.get(message.host) ?? -Infinity;
+  if (message.timestamp > previousTimestamp) {
+    cooldowns.set(message.host, message.timestamp);
+    return { passwordDbChanged: false, cooldownsChanged: true };
+  }
+  return { passwordDbChanged: false, cooldownsChanged: false };
+}
+
+async function appendPerformanceLogEntry(
+  ns: NS,
+  rawData: string,
+  logger: LoggerClient,
+  currentSize: number,
+): Promise<number> {
+  try {
+    JSON.parse(rawData);
+  } catch (error) {
+    logger.warn(
+      `Ungültige DNet-Performance-Meldung verworfen: ${String(error)}`,
+    );
+    return currentSize;
+  }
+
+  const chunk = `${rawData}\n`;
+  if (currentSize + chunk.length > MAX_PERFORMANCE_LOG_SIZE) {
+    if (ns.fileExists(DNET_PERFORMANCE_LOG_FILE, "home")) {
+      await ns.write(
+        DNET_PERFORMANCE_BACKUP_FILE,
+        ns.read(DNET_PERFORMANCE_LOG_FILE),
+        "w",
+      );
+    }
+    await ns.write(DNET_PERFORMANCE_LOG_FILE, "", "w");
+    currentSize = 0;
+  }
+  await ns.write(DNET_PERFORMANCE_LOG_FILE, chunk, "a");
+  return currentSize + chunk.length;
+}
+
 async function savePasswordDatabase(
   ns: NS,
   jsonDbFile: string,
@@ -91,7 +151,6 @@ export async function main(ns: NS): Promise<void> {
 
   const jsonDbFile = "/dnet-master-db.json";
   const textDbFile = "/passwords.txt";
-  const maxPerformanceLogSize = 250_000;
   let performanceLogSize = ns.fileExists(DNET_PERFORMANCE_LOG_FILE, "home")
     ? ns.read(DNET_PERFORMANCE_LOG_FILE).length
     : 0;
@@ -140,19 +199,9 @@ export async function main(ns: NS): Promise<void> {
         continue;
       }
 
-      if (message.type === "password") {
-        if (passwordDb[message.host] !== message.password) {
-          passwordDb[message.host] = message.password;
-          logger.success(`🔑 Passwort für ${message.host} registriert.`);
-        }
-        passwordDbChanged = true;
-      } else if (message.type === "cooldown") {
-        const previousTimestamp = cooldowns.get(message.host) ?? -Infinity;
-        if (message.timestamp > previousTimestamp) {
-          cooldowns.set(message.host, message.timestamp);
-          cooldownsChanged = true;
-        }
-      }
+      const changes = applyMasterMessage(message, passwordDb, cooldowns, logger);
+      passwordDbChanged ||= changes.passwordDbChanged;
+      cooldownsChanged ||= changes.cooldownsChanged;
     }
 
     if (passwordDbChanged) {
@@ -183,7 +232,7 @@ export async function main(ns: NS): Promise<void> {
       statePromise = ns.port
         .nextWrite(DNET_COOLDOWN_STATE_PORT)
         .then(() => "state" as const);
-    } else {
+    } else if (event === "performance") {
       const performanceHandle = ns.port.getHandle(DNET_PERFORMANCE_PORT);
       while (!performanceHandle.isEmpty()) {
         const rawData = performanceHandle.read();
@@ -192,27 +241,12 @@ export async function main(ns: NS): Promise<void> {
           continue;
         }
 
-        try {
-          JSON.parse(rawData);
-        } catch (error) {
-          logger.warn(`Ungültige DNet-Performance-Meldung verworfen: ${String(error)}`);
-          continue;
-        }
-
-        const chunk = `${rawData}\n`;
-        if (performanceLogSize + chunk.length > maxPerformanceLogSize) {
-          if (ns.fileExists(DNET_PERFORMANCE_LOG_FILE, "home")) {
-            await ns.write(
-              DNET_PERFORMANCE_BACKUP_FILE,
-              ns.read(DNET_PERFORMANCE_LOG_FILE),
-              "w",
-            );
-          }
-          await ns.write(DNET_PERFORMANCE_LOG_FILE, "", "w");
-          performanceLogSize = 0;
-        }
-        await ns.write(DNET_PERFORMANCE_LOG_FILE, chunk, "a");
-        performanceLogSize += chunk.length;
+        performanceLogSize = await appendPerformanceLogEntry(
+          ns,
+          rawData,
+          logger,
+          performanceLogSize,
+        );
       }
 
       performancePromise = ns.port

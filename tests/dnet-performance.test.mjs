@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DNET_PERFORMANCE_PORT,
+  flushDnetPerformance,
   instrumentDnetApi,
 } from "../src/infrastructure/runtime/dnet-performance.ts";
 
@@ -65,4 +66,29 @@ test("DNet profiler aggregates calls without recording credentials or result tex
   assert.equal(message.port, DNET_PERFORMANCE_PORT);
   assert.equal(JSON.stringify(message.message).includes("secret"), false);
   assert.equal(JSON.stringify(message.message).includes("submitted"), false);
+});
+
+test("DNet profiler flushes low-volume data when a short-lived script exits", () => {
+  const messages = [];
+  const ns = {
+    pid: 7,
+    dnet: { probe: () => [] },
+    getHostname: () => "darkweb",
+    getScriptName: () => "dnet-solver.js",
+    tryWritePort(port, message) {
+      messages.push({ port, message: JSON.parse(message) });
+      return true;
+    },
+  };
+
+  const profiledNs = instrumentDnetApi(ns);
+  profiledNs.dnet.probe();
+  assert.equal(messages.length, 0);
+
+  flushDnetPerformance(profiledNs);
+
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].port, DNET_PERFORMANCE_PORT);
+  assert.equal(messages[0].message.host, "darkweb");
+  assert.equal(messages[0].message.calls, 1);
 });

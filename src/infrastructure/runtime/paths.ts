@@ -217,6 +217,8 @@ export const PATHS = {
     daemons: {
       backdoor: "services/daemons/backdoor.js",
       crawler: "services/daemons/dnet-crawler.js",
+      dnetRelay: "services/daemons/dnet-relay.js",
+      dnetRelayConsumer: "services/daemons/dnet-relay-consumer.js",
       fillShare: "services/daemons/fill-share.js",
       financeDispatcher: "services/daemons/finance-dispatcher.js",
       hackingOrchestrator: "services/daemons/hacking-orchestrator.js",

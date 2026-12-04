@@ -1,5 +1,27 @@
 import { PATHS } from "/infrastructure/runtime/paths.js";
 
+export const DNET_SOLVER_FILES = [
+  PATHS.domain.tasks.dnetSolver,
+  PATHS.domain.tasks.dnetSolverWorker,
+  PATHS.domain.tasks.dnetSolverWorkerPolicy,
+  PATHS.domain.tasks.dnetSolverWorkers.zeroLogon,
+  PATHS.services.daemons.dnetRelay,
+  PATHS.domain.solvers.zeroLogon,
+  PATHS.domain.solvers.dnetModelPasswordCandidates,
+  PATHS.domain.solvers.numericPasswordFallbackPolicy,
+  PATHS.domain.solvers.dnetCachedPasswordPolicy,
+  PATHS.infrastructure.logging.loggerClient,
+  PATHS.infrastructure.logging.loggerClientPolicy,
+  PATHS.infrastructure.runtime.dnetState,
+  PATHS.infrastructure.runtime.dnetMutationState,
+  PATHS.infrastructure.runtime.dnetPerformance,
+  PATHS.infrastructure.runtime.system,
+  PATHS.shared.constants.darknet,
+  PATHS.shared.constants.logger,
+  PATHS.shared.types.logger,
+  PATHS.shared.types.network,
+] as const;
+
 export const PAYLOADS = {
   hgw: [
     PATHS.services.payloads.hack,

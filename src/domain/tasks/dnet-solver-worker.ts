@@ -1,7 +1,10 @@
 import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import { DnetAuthAttemptState, ServerAuthDetails } from "/shared/types/network.js";
-import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
+import {
+  flushDnetPerformance,
+  instrumentDnetApi,
+} from "/infrastructure/runtime/dnet-performance.js";
 
 type ModelSolver = (
   ns: NS,
@@ -64,4 +67,5 @@ export async function runDnetModelSolverWorker(
     inconclusive: authAttemptState.inconclusive,
   };
   await ns.write(resultFile, JSON.stringify(result), "w");
+  flushDnetPerformance(ns);
 }

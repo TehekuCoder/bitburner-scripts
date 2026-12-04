@@ -56,6 +56,11 @@ const TARGET_ARGUMENT_METHODS = new Set([
   "promoteStock",
 ]);
 const instrumentedNsObjects = new WeakSet<object>();
+const flushFunctions = new WeakMap<object, () => void>();
+
+export function flushDnetPerformance(ns: NS): void {
+  flushFunctions.get(ns)?.();
+}
 
 export function instrumentDnetApi(ns: NS): NS {
   if (instrumentedNsObjects.has(ns)) return ns;
@@ -69,9 +74,12 @@ export function instrumentDnetApi(ns: NS): NS {
   let lastFlushAt = Date.now();
   let lastFlushAttemptAt = 0;
 
-  const flush = (): void => {
+  const flush = (force = false): void => {
     const now = Date.now();
-    if (pendingCalls === 0 || now - lastFlushAttemptAt < FLUSH_RETRY_MS) return;
+    if (
+      pendingCalls === 0 ||
+      (!force && now - lastFlushAttemptAt < FLUSH_RETRY_MS)
+    ) return;
     lastFlushAttemptAt = now;
 
     const batch: DnetPerformanceBatch = {
@@ -245,6 +253,7 @@ export function instrumentDnetApi(ns: NS): NS {
     },
   });
   instrumentedNsObjects.add(profiledNs);
+  flushFunctions.set(profiledNs, () => flush(true));
   return profiledNs;
 }
 

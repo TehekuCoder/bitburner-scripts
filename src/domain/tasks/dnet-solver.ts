@@ -24,12 +24,23 @@ import {
 } from "/infrastructure/runtime/dnet-state.js";
 import { getNumericPasswordFallbackRange } from "../solvers/numeric-password-fallback-policy.js";
 import { isValidDnetCachedPassword } from "../solvers/dnet-cached-password-policy.js";
-import { instrumentDnetApi } from "/infrastructure/runtime/dnet-performance.js";
+import {
+  flushDnetPerformance,
+  instrumentDnetApi,
+} from "/infrastructure/runtime/dnet-performance.js";
 
 const NUMERIC_FALLBACK_MAX_ATTEMPTS = 10_000;
 
 export async function main(ns: NS): Promise<void> {
   ns = instrumentDnetApi(ns);
+  try {
+    await runSolver(ns);
+  } finally {
+    flushDnetPerformance(ns);
+  }
+}
+
+async function runSolver(ns: NS): Promise<void> {
   ns.disableLog("ALL");
 
   if (ns.args.length < 1) return;
