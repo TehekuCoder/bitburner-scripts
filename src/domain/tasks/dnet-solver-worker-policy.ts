@@ -36,14 +36,25 @@ const SKIPPED_MODELS = new Set([
   "ratemypixauth",
 ]);
 
-const AUTO_SOLVER_MODELS = new Set(["zerologon"]);
+const AUTO_SOLVER_MODELS = new Set([
+  ...Object.keys(MODEL_WORKERS),
+  "accountmanager42",
+  "deskmemo31",
+  "eurozonefree",
+  "freshinstall10",
+]);
 
 function normalizeModelId(modelId: string): string {
   return modelId.toLowerCase().replace(/[^a-z0-9]/g, "").trim();
 }
 
 export function isDnetAutoSolverAllowed(modelId: string): boolean {
-  return AUTO_SOLVER_MODELS.has(normalizeModelId(modelId));
+  const normalized = normalizeModelId(modelId);
+  return (
+    AUTO_SOLVER_MODELS.has(normalized) &&
+    !isDnetModelSolverSkipped(normalized) &&
+    getDnetModelSolverWorkerPath(normalized) !== null
+  );
 }
 
 export function isDnetModelSolverSkipped(modelId: string): boolean {

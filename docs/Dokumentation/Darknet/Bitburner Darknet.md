@@ -622,17 +622,21 @@ Dieses Kapitel hält den Stand des eigenen Skripts fest. Es wird laufend ergänz
 
 ## Das eigene Skript
 
-Das Skript ist größtenteils mit Hilfe von GitHub Copilot Free entstanden (Vibecoding). Deshalb ist der Code bisher nur teilweise verstanden. Zurzeit wird er Schritt für Schritt untersucht.
+Der Darknet-Crawler arbeitet nicht mehr nur beobachtend. Jede Instanz untersucht die direkt verbundenen Server, hält Hostbeobachtungen fest und versucht bekannte Sessions wiederherzustellen. Auf einem direkt verbundenen Server startet sie höchstens einen Solver und verbreitet höchstens einen weiteren Crawler pro Zyklus. Bereits laufende Crawler werden nicht doppelt gestartet.
+
+Automatisch gestartet werden nur Solver mit registriertem Worker; die Modelle NIL, DeepGreen, KingOfTheHill und RateMyPix.Auth bleiben ausgenommen. Automatisches Looting, Phishing, Labyrinth-Lösen und Setzen von Stasis-Links sind deaktiviert. Ein Stasis-Link kann manuell gesetzt werden, aber nur auf einem Server, dessen Modell-ID „Labyrinth“ enthält. Einen bestehenden Link kann man auch auf anderen Servern entfernen.
+
+Die Verbreitung ist pro Zyklus begrenzt, aber nicht global auf eine feste Zahl von Servern gedeckelt. Im Ergebnis kann auf jedem erreichten Server eine Crawler-Instanz laufen. Bei Leerlauf steigt das Polling-Intervall schrittweise von 10 auf höchstens 60 Sekunden. Relay-Prozesse auf Darknet-Servern leiten Meldungen an `home` weiter.
 
 ## Bekanntes Problem: Performance
 
-Das Skript hat mit Performance-Problemen zu kämpfen. Die Ursache ist noch unbekannt.
+Die neue Implementierung ist noch nicht im Spiel unter Last vermessen. Obwohl die Arbeit pro Zyklus und die Leerlauf-Abfragefrequenz begrenzt sind, kann die Gesamtzahl aktiver Crawler mit der Zahl erreichter Server wachsen. Daher ist noch offen, ob die Performance-Probleme damit vollständig behoben sind.
 
 ## Nächste Schritte
 
--   Den Code verstehen und den Ablauf der Skripte nachvollziehen.
--   Die Ursache der Performance-Probleme finden.
--   Die Erfahrungen mit Vibecoding in einem eigenen Abschnitt festhalten.
+-   Im Spiel RAM-Verbrauch, Zahl aktiver Crawler und Zykluszeiten beobachten.
+-   Prüfen, ob ein globales Limit für gleichzeitig laufende Crawler nötig ist.
+-   Die Performance nach einer längeren Laufzeit erneut bewerten.
 
 # Anhang: Vollständiges Beispielskript
 

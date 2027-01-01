@@ -130,7 +130,6 @@ export const PATHS = {
       dnetHeartbleedPolicy: "domain/solvers/dnet-heartbleed-policy.js",
     },
     strategy: {
-      dnetStasisPolicy: "domain/strategy/dnet-stasis-policy.js",
       player: "domain/strategy/player.js",
     },
     tasks: {

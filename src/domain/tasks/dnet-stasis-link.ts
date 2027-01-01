@@ -13,6 +13,15 @@ export async function main(ns: NS): Promise<void> {
   if (action === "link" && linkedHosts.includes(currentHost)) return;
   if (action === "unlink" && !linkedHosts.includes(currentHost)) return;
 
+  if (action === "link") {
+    const details = ns.dnet.getServerDetails(currentHost);
+    if (!details.modelId.toLowerCase().includes("labyrinth")) {
+      throw new Error(
+        `Stasis-Links sind hier nur für Labyrinth-Server erlaubt: ${currentHost} (${details.modelId}).`,
+      );
+    }
+  }
+
   const result = await ns.dnet.setStasisLink(action === "link");
   if (!result.success) {
     ns.print(`Stasis-Link ${action} auf ${currentHost} fehlgeschlagen: ${result.message}`);

@@ -4,12 +4,9 @@ export const DNET_SOLVER_FILES = [
   PATHS.domain.tasks.dnetSolver,
   PATHS.domain.tasks.dnetSolverWorker,
   PATHS.domain.tasks.dnetSolverWorkerPolicy,
-  PATHS.domain.tasks.dnetSolverWorkers.zeroLogon,
+  ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
   PATHS.services.daemons.dnetRelay,
-  PATHS.domain.solvers.zeroLogon,
-  PATHS.domain.solvers.dnetModelPasswordCandidates,
-  PATHS.domain.solvers.numericPasswordFallbackPolicy,
-  PATHS.domain.solvers.dnetCachedPasswordPolicy,
+  ...Object.values(PATHS.domain.solvers),
   PATHS.infrastructure.logging.loggerClient,
   PATHS.infrastructure.logging.loggerClientPolicy,
   PATHS.infrastructure.runtime.dnetState,
@@ -17,9 +14,19 @@ export const DNET_SOLVER_FILES = [
   PATHS.infrastructure.runtime.dnetPerformance,
   PATHS.infrastructure.runtime.system,
   PATHS.shared.constants.darknet,
+  PATHS.shared.constants.colors,
   PATHS.shared.constants.logger,
   PATHS.shared.types.logger,
   PATHS.shared.types.network,
+] as const;
+
+export const DNET_CRAWLER_FILES = [
+  PATHS.services.daemons.crawler,
+  PATHS.domain.tasks.dnetCrawlerPolicy,
+  PATHS.domain.tasks.dnetStasisLink,
+  PATHS.infrastructure.runtime.paths,
+  PATHS.shared.constants.payloads,
+  ...DNET_SOLVER_FILES,
 ] as const;
 
 export const PAYLOADS = {

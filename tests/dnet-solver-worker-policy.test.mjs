@@ -51,11 +51,17 @@ test("DNet solver skip policy skips only the selected expensive models", () => {
   assert.equal(isDnetModelSolverSkipped("MathML"), false);
 });
 
-test("automatic DNet solver activation is restricted to ZeroLogon", () => {
+test("automatic DNet solver activation allows mapped models except expensive skips", () => {
   assert.equal(isDnetAutoSolverAllowed("ZeroLogon"), true);
   assert.equal(isDnetAutoSolverAllowed("ZERO-LOGON"), true);
-  assert.equal(isDnetAutoSolverAllowed("Anagram"), false);
+  assert.equal(isDnetAutoSolverAllowed("Anagram"), true);
+  assert.equal(isDnetAutoSolverAllowed("AccountManager_4.2"), true);
+  assert.equal(isDnetAutoSolverAllowed("DeskMemo_3.1"), true);
+  assert.equal(isDnetAutoSolverAllowed("Eurozone Free"), true);
+  assert.equal(isDnetAutoSolverAllowed("FreshInstall_1.0"), true);
+  assert.equal(isDnetAutoSolverAllowed("DeepGreen"), false);
   assert.equal(isDnetAutoSolverAllowed("ZeroLogonPlus"), false);
+  assert.equal(isDnetAutoSolverAllowed("TopPass"), false);
 });
 
 test("DNet worker paths contain one entrypoint per distinct solver", () => {
