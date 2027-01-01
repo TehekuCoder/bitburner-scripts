@@ -249,7 +249,15 @@ async function runModelSolverWorker(
     modelId,
   );
   if (workerPid === 0) {
-    logger.warn(`Modell-Solver-Worker ${workerPath} konnte nicht gestartet werden.`);
+    const requiredRam = ns.getScriptRam(workerPath, currentHost);
+    const freeRam = Math.max(
+      0,
+      ns.getServerMaxRam(currentHost) - ns.getServerUsedRam(currentHost),
+    );
+    logger.warn(
+      `Modell-Solver-Worker ${workerPath} konnte nicht gestartet werden ` +
+        `(benötigt ${requiredRam.toFixed(2)} GB, frei ${freeRam.toFixed(2)} GB).`,
+    );
     return null;
   }
 

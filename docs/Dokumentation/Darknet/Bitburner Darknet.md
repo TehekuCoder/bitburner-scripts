@@ -624,13 +624,17 @@ Dieses Kapitel hält den Stand des eigenen Skripts fest. Es wird laufend ergänz
 
 Der Darknet-Crawler arbeitet nicht mehr nur beobachtend. Jede Instanz untersucht die direkt verbundenen Server, hält Hostbeobachtungen fest und versucht bekannte Sessions wiederherzustellen. Auf einem direkt verbundenen Server startet sie höchstens einen Solver und verbreitet höchstens einen weiteren Crawler pro Zyklus. Bereits laufende Crawler werden nicht doppelt gestartet.
 
-Automatisch gestartet werden nur Solver mit registriertem Worker; die Modelle NIL, DeepGreen, KingOfTheHill und RateMyPix.Auth bleiben ausgenommen. Automatisches Looting, Phishing, Labyrinth-Lösen und Setzen von Stasis-Links sind deaktiviert. Ein Stasis-Link kann manuell gesetzt werden, aber nur auf einem Server, dessen Modell-ID „Labyrinth“ enthält. Einen bestehenden Link kann man auch auf anderen Servern entfernen.
+Automatisch gestartet werden alle registrierten Solver-Worker, deren Solver kein Heartbleed verwendet. Ausgenommen sind AccountManager, BigMood, DeepGreen, Factori-Os, KingOfTheHill, NIL, OpenWebAccessPoint, RateMyPix.Auth und Roman/BellaCuore. Für nicht registrierte oder nicht eindeutig unterstützte Modell-IDs protokolliert der Crawler den Grund. Automatisches Looting und Labyrinth-Lösen bleiben deaktiviert. Stasis wird nicht automatisch gesetzt; manuell ist es nur für einen Server vorgesehen, dessen Modell-ID „Labyrinth“ enthält.
 
-Die Verbreitung ist pro Zyklus begrenzt, aber nicht global auf eine feste Zahl von Servern gedeckelt. Im Ergebnis kann auf jedem erreichten Server eine Crawler-Instanz laufen. Bei Leerlauf steigt das Polling-Intervall schrittweise von 10 auf höchstens 60 Sekunden. Relay-Prozesse auf Darknet-Servern leiten Meldungen an `home` weiter.
+Solange das Labyrinth in der aktuellen Mutation noch nicht frisch beobachtet wurde, erkunden die Crawler weiter und starten zulässige Solver. Sobald ein Labyrinth-Host erkannt wird, meldet der Home-Crawler Host, Tiefe und Charisma-Anforderung. Allgemeine Solver- und Crawler-Verbreitung pausieren; Crawler auf nicht mehr benötigten Servern beenden sich. Home, der Darkweb-Host und Beobachter direkt neben dem Labyrinth bleiben aktiv. Damit kann eine spätere Mutation die Zielbeobachtung ungültig machen und die Erkundung wieder aufnehmen.
+
+Wenn das Charisma noch unter der Anforderung liegt, startet der Crawler auf `darkweb` den DNet-Phishing-Farmer. Dieser ruft `ns.dnet.phishingAttack()` wiederholt auf, bis das Ziel erreicht ist; der normale UNI- oder Leadership-Trainingspfad wird nicht verändert. Nach dem Erreichen des Ziels bleibt der Farmer inaktiv. Ein fehlgeschlagener Solver- oder Phisher-Start meldet den verfügbaren und benötigten RAM und wird höchstens einmal pro Minute erneut versucht.
+
+Die Verbreitung ist pro Zyklus begrenzt, vor dem Labyrinth-Fund aber nicht global auf eine feste Zahl von Servern gedeckelt. Bei Leerlauf steigt das Polling-Intervall schrittweise von 10 auf höchstens 60 Sekunden. Netscript-Ports sind hostübergreifend gemeinsam; daher lesen Sys-Logger, DNet-Master und Performance-Monitor ihre Meldungen direkt von den jeweiligen Ports.
 
 ## Bekanntes Problem: Performance
 
-Die neue Implementierung ist noch nicht im Spiel unter Last vermessen. Obwohl die Arbeit pro Zyklus und die Leerlauf-Abfragefrequenz begrenzt sind, kann die Gesamtzahl aktiver Crawler mit der Zahl erreichter Server wachsen. Daher ist noch offen, ob die Performance-Probleme damit vollständig behoben sind.
+Die neue Implementierung ist noch nicht im Spiel unter Last vermessen. Vor dem Labyrinth-Fund kann die Gesamtzahl aktiver Crawler weiterhin mit der Zahl erreichter Server wachsen. Nach dem Fund werden nicht mehr benötigte Instanzen beendet. Daher ist noch offen, ob die Performance-Probleme damit vollständig behoben sind.
 
 ## Nächste Schritte
 

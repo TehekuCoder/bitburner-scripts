@@ -38,27 +38,44 @@ test("DNet worker policy rejects unregistered model IDs", () => {
   assert.equal(getDnetModelSolverWorkerPath("UnknownModel"), null);
 });
 
-test("DNet solver skip policy skips only the selected expensive models", () => {
+test("DNet solver skip policy excludes every Heartbleed-based solver", () => {
   for (const model of [
     "NIL",
     "DeepGreen",
     "KingOfTheHill",
     "RateMyPix.Auth",
+    "AccountManager_4.2",
+    "BigMood",
+    "Factori-Os",
+    "OpenWebAccessPoint",
+    "BellaCuore",
   ]) {
     assert.equal(isDnetModelSolverSkipped(model), true);
   }
-  assert.equal(isDnetModelSolverSkipped("AccountManager_4.2"), false);
+  assert.equal(isDnetModelSolverSkipped("Anagram"), false);
   assert.equal(isDnetModelSolverSkipped("MathML"), false);
 });
 
-test("automatic DNet solver activation allows mapped models except expensive skips", () => {
-  assert.equal(isDnetAutoSolverAllowed("ZeroLogon"), true);
-  assert.equal(isDnetAutoSolverAllowed("ZERO-LOGON"), true);
-  assert.equal(isDnetAutoSolverAllowed("Anagram"), true);
-  assert.equal(isDnetAutoSolverAllowed("AccountManager_4.2"), true);
-  assert.equal(isDnetAutoSolverAllowed("DeskMemo_3.1"), true);
-  assert.equal(isDnetAutoSolverAllowed("Eurozone Free"), true);
-  assert.equal(isDnetAutoSolverAllowed("FreshInstall_1.0"), true);
+test("automatic DNet solving allows all registered non-Heartbleed workers", () => {
+  for (const model of [
+    "Anagram",
+    "OctantVoxel",
+    "CloudBlareTM",
+    "DeskMemo_3.1",
+    "FreshInstall_1.0",
+    "Laika4",
+    "Pr0verfl0",
+    "ZeroLogon",
+    "PHP54",
+    "MathML",
+    "Eurozone Free",
+    "PrimeTime2",
+    "OrdoXenos",
+    "110100100",
+  ]) {
+    assert.equal(isDnetAutoSolverAllowed(model), true, model);
+  }
+  assert.equal(isDnetAutoSolverAllowed("AccountManager_4.2"), false);
   assert.equal(isDnetAutoSolverAllowed("DeepGreen"), false);
   assert.equal(isDnetAutoSolverAllowed("ZeroLogonPlus"), false);
   assert.equal(isDnetAutoSolverAllowed("TopPass"), false);

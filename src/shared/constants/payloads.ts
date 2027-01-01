@@ -5,7 +5,6 @@ export const DNET_SOLVER_FILES = [
   PATHS.domain.tasks.dnetSolverWorker,
   PATHS.domain.tasks.dnetSolverWorkerPolicy,
   ...Object.values(PATHS.domain.tasks.dnetSolverWorkers),
-  PATHS.services.daemons.dnetRelay,
   ...Object.values(PATHS.domain.solvers),
   PATHS.infrastructure.logging.loggerClient,
   PATHS.infrastructure.logging.loggerClientPolicy,
@@ -23,6 +22,7 @@ export const DNET_SOLVER_FILES = [
 export const DNET_CRAWLER_FILES = [
   PATHS.services.daemons.crawler,
   PATHS.domain.tasks.dnetCrawlerPolicy,
+  PATHS.domain.tasks.phish,
   PATHS.domain.tasks.dnetStasisLink,
   PATHS.infrastructure.runtime.paths,
   PATHS.shared.constants.payloads,

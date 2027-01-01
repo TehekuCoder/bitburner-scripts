@@ -29,11 +29,16 @@ const MODEL_WORKERS: Record<string, string> = {
   "110100100": "binary110100100",
 };
 
-const SKIPPED_MODELS = new Set([
-  "nil",
+const HEARTBLEED_WORKERS = new Set([
+  "accountsmanager",
+  "bigmood",
   "deepgreen",
+  "factorios",
   "kingofthehill",
+  "nil",
+  "openwebaccesspoint",
   "ratemypixauth",
+  "roman",
 ]);
 
 const AUTO_SOLVER_MODELS = new Set([
@@ -58,7 +63,10 @@ export function isDnetAutoSolverAllowed(modelId: string): boolean {
 }
 
 export function isDnetModelSolverSkipped(modelId: string): boolean {
-  return SKIPPED_MODELS.has(normalizeModelId(modelId));
+  const workerPath = getDnetModelSolverWorkerPath(modelId);
+  if (workerPath === null) return false;
+  const workerName = workerPath.slice(WORKER_DIRECTORY.length + 1, -3);
+  return HEARTBLEED_WORKERS.has(workerName);
 }
 
 export function getDnetModelSolverWorkerPath(modelId: string): string | null {

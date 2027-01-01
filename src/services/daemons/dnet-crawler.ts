@@ -2,6 +2,7 @@ import { NS } from "@ns";
 import { LoggerClient } from "/infrastructure/logging/logger-client.js";
 import {
   loadDnetCooldowns,
+  loadDnetHostObservations,
   loadDnetMutationEpoch,
   loadDnetPasswords,
   recordDnetHostObservation,
@@ -16,8 +17,12 @@ import {
 import { DNET_CRAWLER_FILES } from "/shared/constants/payloads.js";
 import { PATHS } from "/infrastructure/runtime/paths.js";
 import type { DnetHostObservation } from "../../shared/types/network.js";
-import { getDnetCrawlerIdleDelayMs } from "../../domain/tasks/dnet-crawler-policy.js";
 import {
+  getCurrentLabyrinthTarget,
+  getDnetCrawlerIdleDelayMs,
+} from "../../domain/tasks/dnet-crawler-policy.js";
+import {
+  getDnetModelSolverWorkerPath,
   isDnetAutoSolverAllowed,
   isDnetModelSolverSkipped,
 } from "../../domain/tasks/dnet-solver-worker-policy.js";
@@ -27,7 +32,8 @@ const SLOW_CYCLE_THRESHOLD_MS = 500;
 const SLOW_CYCLE_WARN_COOLDOWN_MS = 60_000;
 const HEARTBEAT_INTERVAL_MS = 60_000;
 const DEPLOYMENT_RETRY_INTERVAL_MS = 60_000;
-const HOME_RELAY_RETRY_INTERVAL_MS = 60_000;
+const SOLVER_START_RETRY_INTERVAL_MS = 60_000;
+const DNET_CHARISMA_FARM_HOST = "darkweb";
 
 interface AutoSolverAttempt {
   mutationEpoch: number;
@@ -61,35 +67,6 @@ function saveHostObservation(
   recordDnetHostObservation(ns, observation);
 }
 
-function startHomeRelayConsumer(ns: NS, logger: LoggerClient): boolean {
-  const consumerPath = PATHS.services.daemons.dnetRelayConsumer;
-  if (ns.isRunning(consumerPath, "home")) return true;
-
-  const pid = ns.run(consumerPath, 1);
-  if (pid === 0) {
-    logger.error("DNet-Relay-Consumer konnte auf home nicht gestartet werden.");
-    return false;
-  }
-  logger.info(`DNet-Relay-Consumer auf home gestartet (PID ${pid}).`);
-  return true;
-}
-
-function startLocalRelay(ns: NS, logger: LoggerClient): boolean {
-  const currentHost = ns.getHostname();
-  if (currentHost === "home") return true;
-
-  const relayPath = PATHS.services.daemons.dnetRelay;
-  if (ns.isRunning(relayPath, currentHost)) return true;
-
-  const pid = ns.run(relayPath, 1);
-  if (pid === 0) {
-    logger.error(`DNet-Relay konnte auf '${currentHost}' nicht gestartet werden.`);
-    return false;
-  }
-  logger.info(`DNet-Relay auf '${currentHost}' gestartet (PID ${pid}).`);
-  return true;
-}
-
 function connectToKnownSession(
   ns: NS,
   hostname: string,
@@ -115,6 +92,18 @@ function connectToKnownSession(
   }
 }
 
+function logSolverSkipOnce(
+  logger: LoggerClient,
+  notices: Map<string, string>,
+  hostname: string,
+  key: string,
+  message: string,
+): void {
+  if (notices.get(hostname) === key) return;
+  notices.set(hostname, key);
+  logger.forTarget(hostname).info(message);
+}
+
 function startSolver(
   ns: NS,
   hostname: string,
@@ -122,6 +111,8 @@ function startSolver(
   mutationEpoch: number,
   cooldowns: Map<string, number>,
   attempts: Map<string, AutoSolverAttempt>,
+  startFailures: Map<string, number>,
+  skipNotices: Map<string, string>,
   logger: LoggerClient,
 ): boolean {
   const now = Date.now();
@@ -132,10 +123,22 @@ function startSolver(
     !isDnetAutoSolverAllowed(details.modelId)
   ) return false;
 
-  if (now - (cooldowns.get(hostname) ?? -Infinity) < COOLDOWN_MS) return false;
+  const cooldownAt = cooldowns.get(hostname) ?? -Infinity;
+  if (now - cooldownAt < COOLDOWN_MS) {
+    const secondsRemaining = Math.ceil(
+      (cooldownAt + COOLDOWN_MS - now) / 1000,
+    );
+    logSolverSkipOnce(
+      logger,
+      skipNotices,
+      hostname,
+      `cooldown:${cooldownAt}`,
+      `Solver für ${details.modelId} wartet noch ${secondsRemaining}s auf Ablauf des Cooldowns.`,
+    );
+    return false;
+  }
 
   const previousAttempt = attempts.get(hostname);
-  const cooldownAt = cooldowns.get(hostname) ?? -Infinity;
   const retryAfterExpiredCooldown =
     previousAttempt !== undefined &&
     previousAttempt.mutationEpoch === mutationEpoch &&
@@ -144,9 +147,33 @@ function startSolver(
   if (
     previousAttempt?.mutationEpoch === mutationEpoch &&
     !retryAfterExpiredCooldown
-  ) return false;
+  ) {
+    logSolverSkipOnce(
+      logger,
+      skipNotices,
+      hostname,
+      `attempt:${mutationEpoch}:${previousAttempt.startedAt}`,
+      `Solver für ${details.modelId} wurde in dieser Mutation bereits gestartet; warte auf Mutation oder Cooldown.`,
+    );
+    return false;
+  }
 
   const currentHost = ns.getHostname();
+  const lastStartFailureAt = startFailures.get(currentHost) ?? -Infinity;
+  if (now - lastStartFailureAt < SOLVER_START_RETRY_INTERVAL_MS) {
+    const secondsRemaining = Math.ceil(
+      (lastStartFailureAt + SOLVER_START_RETRY_INTERVAL_MS - now) / 1000,
+    );
+    logSolverSkipOnce(
+      logger,
+      skipNotices,
+      hostname,
+      `start-failure:${currentHost}:${lastStartFailureAt}`,
+      `Solver für ${details.modelId} wartet wegen eines Startfehlers auf ${currentHost} noch ${secondsRemaining}s.`,
+    );
+    return false;
+  }
+
   const solverPath = PATHS.domain.tasks.dnetSolver;
   if (ns.isRunning(solverPath, currentHost)) return false;
   if (!ns.fileExists(solverPath, currentHost)) {
@@ -158,12 +185,20 @@ function startSolver(
 
   const pid = ns.run(solverPath, 1, hostname);
   if (pid === 0) {
+    const requiredRam = ns.getScriptRam(solverPath, currentHost);
+    const freeRam = Math.max(
+      0,
+      ns.getServerMaxRam(currentHost) - ns.getServerUsedRam(currentHost),
+    );
+    startFailures.set(currentHost, now);
     logger.forTarget(hostname).warn(
-      "DNet-Solver konnte nicht gestartet werden (RAM oder Skript nicht verfügbar).",
+      `DNet-Solver konnte auf ${currentHost} nicht gestartet werden ` +
+        `(benötigt ${requiredRam.toFixed(2)} GB, frei ${freeRam.toFixed(2)} GB).`,
     );
     return false;
   }
 
+  startFailures.delete(currentHost);
   attempts.set(hostname, { mutationEpoch, startedAt: now });
   logger.forTarget(hostname).info(
     `Solver für Modell ${details.modelId} gestartet auf ${currentHost} (PID ${pid}).`,
@@ -246,17 +281,19 @@ export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
 
   const logger = new LoggerClient(ns, `CRAWLER-${currentHost}`, undefined, "INFO");
-  let homeRelayReady = currentHost !== "home";
-  let lastHomeRelayStartAttemptAt = 0;
-  let localRelayReady = currentHost === "home";
-  let lastLocalRelayStartAttemptAt = 0;
   let lastHeartbeat = 0;
   let lastSlowCycleWarningAt = 0;
   let lastObservedMutationEpoch = -1;
   let idleCycles = 0;
   let lastKnownConnections: string[] = [];
   const autoSolverAttempts = new Map<string, AutoSolverAttempt>();
+  const solverStartFailures = new Map<string, number>();
   const lastDeploymentAttemptAt = new Map<string, number>();
+  const solverSkipNotices = new Map<string, string>();
+  let lastReportedDeepestHost = "";
+  let lastReportedLabyrinthStatus = "";
+  let lastObservedLabyrinthNeighbor = "";
+  let lastPhishStartAttemptAt = 0;
 
   while (true) {
     const cycleStart = performance.now();
@@ -270,27 +307,6 @@ export async function main(ns: NS): Promise<void> {
 
     try {
       const now = Date.now();
-      if (currentHost === "home") {
-        if (!homeRelayReady) {
-          homeRelayReady = startHomeRelayConsumer(ns, logger);
-          lastHomeRelayStartAttemptAt = now;
-        } else if (
-          !ns.isRunning(PATHS.services.daemons.dnetRelayConsumer, "home") &&
-          now - lastHomeRelayStartAttemptAt >= HOME_RELAY_RETRY_INTERVAL_MS
-        ) {
-          homeRelayReady = startHomeRelayConsumer(ns, logger);
-          lastHomeRelayStartAttemptAt = now;
-        }
-      } else if (
-        !localRelayReady ||
-        !ns.isRunning(PATHS.services.daemons.dnetRelay, currentHost)
-      ) {
-        if (now - lastLocalRelayStartAttemptAt >= HOME_RELAY_RETRY_INTERVAL_MS) {
-          localRelayReady = startLocalRelay(ns, logger);
-          lastLocalRelayStartAttemptAt = now;
-        }
-      }
-
       if (now - lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {
         logger.info(`Darknet-Crawler aktiv auf ${currentHost}`, undefined, {
           tags: ["darknet", "heartbeat", "crawler"],
@@ -345,45 +361,217 @@ export async function main(ns: NS): Promise<void> {
           a.hostname.localeCompare(b.hostname),
       );
 
+      const hostObservations = loadDnetHostObservations(ns);
+      const currentEpochObservations = Object.values(hostObservations)
+        .filter(
+          (observation) =>
+            observation.isOnline &&
+            observation.observedMutationEpoch === mutationEpoch,
+        )
+        .sort(
+          (a, b) =>
+            b.depth - a.depth ||
+            a.hostname.localeCompare(b.hostname),
+        );
+      const deepestObservedHost = currentEpochObservations[0];
+      if (currentHost === "home" && deepestObservedHost) {
+        const status =
+          `${mutationEpoch}:${deepestObservedHost.hostname}:${deepestObservedHost.depth}`;
+        if (status !== lastReportedDeepestHost) {
+          logger.info(
+            `DNet-Tiefe: tiefster aktuell beobachteter Server ist ${deepestObservedHost.hostname} ` +
+              `(Tiefe ${deepestObservedHost.depth}, Mutation ${mutationEpoch}).`,
+          );
+          lastReportedDeepestHost = status;
+        }
+      }
+
+      const labyrinthTarget = getCurrentLabyrinthTarget(
+        hostObservations,
+        mutationEpoch,
+      );
+      const currentCharisma = ns.getPlayer().skills.charisma;
+      const labyrinthNeighbor = neighbors.find(({ details }) =>
+        details.modelId.toLowerCase().includes("labyrinth"),
+      );
       let crawlerStartedThisCycle = false;
       let solverStartedThisCycle = false;
-      for (const { hostname, details } of neighbors) {
-        if (details.isOnline === false || !details.isConnectedToCurrentServer) {
-          continue;
+
+      if (labyrinthTarget) {
+        const charismaReady =
+          currentCharisma >= labyrinthTarget.requiredCharismaSkill;
+        const status =
+          `${mutationEpoch}:${labyrinthTarget.hostname}:` +
+          `${labyrinthTarget.depth}:${labyrinthTarget.requiredCharismaSkill}:` +
+          `${charismaReady}`;
+        if (currentHost === "home" && status !== lastReportedLabyrinthStatus) {
+          logger.info(
+            `Labyrinth bei ${labyrinthTarget.hostname} auf Tiefe ${labyrinthTarget.depth}; ` +
+              `Charisma ${currentCharisma.toFixed(1)}/${labyrinthTarget.requiredCharismaSkill}.` +
+              (charismaReady
+                ? " Labyrinth kann betreten werden."
+                : " DNet-Phishing farmt bis zum Zielwert."),
+          );
+          lastReportedLabyrinthStatus = status;
         }
 
-        const sessionReady = connectToKnownSession(
-          ns,
-          hostname,
-          details,
-          passwords,
-          logger,
-        );
-        if (!sessionReady) {
-          if (!solverStartedThisCycle) {
-            solverStartedThisCycle = startSolver(
+        if (labyrinthNeighbor && currentHost !== "home") {
+          const adjacentStatus =
+            `${mutationEpoch}:${labyrinthNeighbor.hostname}:` +
+            `${labyrinthNeighbor.details.requiredCharismaSkill}`;
+          if (adjacentStatus !== lastObservedLabyrinthNeighbor) {
+            logger.info(
+              `Labyrinth ${labyrinthNeighbor.hostname} ist direkt mit ${currentHost} verbunden; ` +
+                `benötigtes Charisma ${labyrinthNeighbor.details.requiredCharismaSkill}.`,
+            );
+            lastObservedLabyrinthNeighbor = adjacentStatus;
+          }
+        } else {
+          lastObservedLabyrinthNeighbor = "";
+        }
+
+        if (currentHost === DNET_CHARISMA_FARM_HOST && !charismaReady) {
+          const phishPath = PATHS.domain.tasks.phish;
+          if (!ns.isRunning(phishPath, currentHost)) {
+            if (!ns.fileExists(phishPath, currentHost)) {
+              logSolverSkipOnce(
+                logger,
+                solverSkipNotices,
+                currentHost,
+                "phish-script-missing",
+                `DNet-Phishing-Skript fehlt auf ${currentHost}; Charisma-Farming startet nicht.`,
+              );
+            } else if (
+              Date.now() - lastPhishStartAttemptAt >=
+              SOLVER_START_RETRY_INTERVAL_MS
+            ) {
+              lastPhishStartAttemptAt = Date.now();
+              const pid = ns.run(
+                phishPath,
+                1,
+                labyrinthTarget.requiredCharismaSkill,
+              );
+              if (pid === 0) {
+                const requiredRam = ns.getScriptRam(phishPath, currentHost);
+                const freeRam = Math.max(
+                  0,
+                  ns.getServerMaxRam(currentHost) -
+                    ns.getServerUsedRam(currentHost),
+                );
+                logger.warn(
+                  `DNet-Phishing konnte auf ${currentHost} nicht starten ` +
+                    `(benötigt ${requiredRam.toFixed(2)} GB, frei ${freeRam.toFixed(2)} GB).`,
+                );
+              } else {
+                logger.info(
+                  `DNet-Charisma-Farming auf ${currentHost} gestartet; Ziel ${labyrinthTarget.requiredCharismaSkill} (PID ${pid}).`,
+                );
+              }
+            }
+          }
+        }
+
+        if (currentHost === "home") {
+          const farmHost = neighbors.find(
+            ({ hostname }) => hostname === DNET_CHARISMA_FARM_HOST,
+          );
+          if (
+            farmHost &&
+            farmHost.details.isOnline !== false &&
+            farmHost.details.isConnectedToCurrentServer &&
+            !ns.isRunning(
+              PATHS.services.daemons.crawler,
+              DNET_CHARISMA_FARM_HOST,
+            )
+          ) {
+            const sessionReady = connectToKnownSession(
               ns,
-              hostname,
-              details,
-              mutationEpoch,
-              cooldowns,
-              autoSolverAttempts,
+              farmHost.hostname,
+              farmHost.details,
+              passwords,
               logger,
             );
-            if (solverStartedThisCycle) solverStarts++;
+            if (sessionReady) {
+              crawlerStartedThisCycle = deployCrawler(
+                ns,
+                farmHost.hostname,
+                now,
+                lastDeploymentAttemptAt,
+                logger,
+              );
+              if (crawlerStartedThisCycle) crawlerStarts++;
+            }
           }
-          continue;
         }
 
-        if (!crawlerStartedThisCycle) {
-          crawlerStartedThisCycle = deployCrawler(
+        const isNeededObserver =
+          currentHost === "home" ||
+          currentHost === DNET_CHARISMA_FARM_HOST ||
+          labyrinthNeighbor !== undefined;
+        if (!isNeededObserver) {
+          logger.info(
+            `Crawler auf ${currentHost} beendet: Labyrinth ${labyrinthTarget.hostname} wurde gefunden; ` +
+              "dieser Host wird für die nächste Phase nicht mehr benötigt.",
+          );
+          return;
+        }
+      } else {
+        for (const { hostname, details } of neighbors) {
+          if (
+            details.isOnline === false ||
+            !details.isConnectedToCurrentServer
+          ) {
+            continue;
+          }
+
+          const sessionReady = connectToKnownSession(
             ns,
             hostname,
-            now,
-            lastDeploymentAttemptAt,
+            details,
+            passwords,
             logger,
           );
-          if (crawlerStartedThisCycle) crawlerStarts++;
+          if (!sessionReady) {
+            if (!isDnetAutoSolverAllowed(details.modelId)) {
+              const reason = isDnetModelSolverSkipped(details.modelId)
+                ? "Der Solver verwendet Heartbleed."
+                : getDnetModelSolverWorkerPath(details.modelId) === null
+                  ? "Kein Solver-Worker ist registriert."
+                  : "Die Modell-ID ist nicht für den automatischen Start freigegeben.";
+              logSolverSkipOnce(
+                logger,
+                solverSkipNotices,
+                hostname,
+                `policy:${details.modelId}:${reason}`,
+                `Automatischer Solver für ${details.modelId} übersprungen: ${reason}`,
+              );
+            } else if (!solverStartedThisCycle) {
+              solverStartedThisCycle = startSolver(
+                ns,
+                hostname,
+                details,
+                mutationEpoch,
+                cooldowns,
+                autoSolverAttempts,
+                solverStartFailures,
+                solverSkipNotices,
+                logger,
+              );
+              if (solverStartedThisCycle) solverStarts++;
+            }
+            continue;
+          }
+
+          if (!crawlerStartedThisCycle) {
+            crawlerStartedThisCycle = deployCrawler(
+              ns,
+              hostname,
+              now,
+              lastDeploymentAttemptAt,
+              logger,
+            );
+            if (crawlerStartedThisCycle) crawlerStarts++;
+          }
         }
       }
     } catch (error: unknown) {
@@ -420,8 +608,6 @@ export async function main(ns: NS): Promise<void> {
             crawlerStarts,
             solverStarts,
             nextSleepMs,
-            homeRelayReady,
-            localRelayReady,
           },
         },
       );
